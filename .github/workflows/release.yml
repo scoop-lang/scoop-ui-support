@@ -1,0 +1,185 @@
+name: Release Scoop UI support
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional new vMAJOR.MINOR.PATCH tag to create after validation on main'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-support-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SCOOP_VERSION: 0.1.8
+  TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
+
+jobs:
+  plan:
+    if: github.event.deleted != true
+    runs-on: ubuntu-26.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Check the recipes and release contract
+        run: python -m unittest discover -s scripts/tests
+      - name: Select components and targets
+        id: select
+        run: echo "matrix=$(python scripts/release.py matrix)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      TARGET: ${{ matrix.target }}
+      COMPONENT: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - if: contains(matrix.target, 'llvm-mingw')
+        uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop
+          ref: v${{ env.SCOOP_VERSION }}
+          path: compiler
+          sparse-checkout: |
+            scripts
+            compiler/target-data
+            sysroot/libraries
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: |
+            scripts/registry
+            .github/actions/install-scoop
+            .github/actions/install-emscripten
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - if: matrix.os == 'linux' || matrix.os == 'hmos' || endsWith(matrix.target, '-msvc-ucrt')
+        uses: ./tools/.github/actions/install-scoop
+        with:
+          version: ${{ env.SCOOP_VERSION }}
+          target: ${{ matrix.os == 'hmos' && matrix.target || '' }}
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build zlib1g-dev pkg-config libegl-dev libgles-dev libfontconfig-dev libfreetype-dev
+      - if: matrix.os == 'wasm'
+        uses: ./tools/.github/actions/install-emscripten
+      - name: Build and package the selected native component
+        shell: bash
+        run: |
+          python .github/scripts/build.py
+          python scripts/release.py pack --component "$COMPONENT" --target "$TARGET" --prefix tmp/prefix
+      - name: Link and run the installed SDK
+        if: matrix.os == 'linux' || matrix.os == 'wasm' || matrix.target == 'aarch64-apple-darwin'
+        run: |
+          mkdir tmp/check
+          tar -xJf "dist/$COMPONENT-$TARGET.tar.xz" -C tmp/check
+          flags=(-std=c++20 -DSK_RELEASE -DSK_GANESH -fno-rtti -Itmp/check/include/skia scripts/tests/smoke.cpp tmp/check/libscoop_skia.a)
+          case "$TARGET" in
+            *-apple-darwin)
+              clang++ "${flags[@]}" -o tmp/smoke -Wl,-dead_strip -framework Foundation -framework CoreGraphics -framework CoreText -framework CoreFoundation -framework Metal -framework IOSurface -lz
+              tmp/smoke ;;
+            *-linux-gnu)
+              clang++ "${flags[@]}" -o tmp/smoke -lfontconfig -lfreetype -lz -lEGL -lGLESv2 -pthread -ldl
+              tmp/smoke ;;
+            wasm*)
+              if [[ "$COMPONENT" == skia-webgpu ]]; then flags+=(--use-port=emdawnwebgpu); fi
+              em++ "${flags[@]}" -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0 -sALLOW_MEMORY_GROWTH -sENVIRONMENT=node -o tmp/smoke.js
+              node tmp/smoke.js ;;
+          esac
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.component }}-${{ matrix.target }}
+          path: dist/*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: build
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Validate the complete matrix
+        run: python3 scripts/release.py check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: checksums
+          path: dist/SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    if: >-
+      (github.event_name == 'push' && github.ref_type == 'tag') ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '')
+    needs: verify
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify and publish immutable versioned assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.version || github.ref_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if ! gh api "repos/$GH_REPO/git/refs/tags/$TAG" --jq .object.sha > tag-sha 2>/dev/null; then
+              gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --jq .object.sha > tag-sha
+            fi
+            test "$(cat tag-sha)" = "$GITHUB_SHA"
+          fi
+          cd dist
+          sha256sum --check SHA256SUMS
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ -z "$draft" ]; then
+            gh release create "$TAG" --verify-tag --draft --generate-notes --title "Scoop UI support $TAG"
+          elif [ "$draft" != true ]; then
+            echo "Use a new version for a published release." >&2
+            exit 1
+          fi
+          gh release upload "$TAG" ./*.tar.xz SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false

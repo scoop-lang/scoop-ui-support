@@ -5,3 +5,29 @@
 [上游源码、补丁与许可](vendor/skia/README.md) · [固定源码摘要](vendor/skia/SHA256SUMS) · [预编译包](https://github.com/scoop-lang/scoop-ui-support/releases)
 
 初始源码归档来自 [Scoop UI 181cef2](https://github.com/scoop-lang/scoop-ui/tree/181cef2b74ba9fec6571d46862c1f0e9ad8b84113c24cb85a70d5b8f32ff5ea5/vendor/skia)，保留相同字节及许可。源码镜像与面向使用者的二进制版本分别发布。
+
+## 使用与发布
+
+正式版本附带 `SHA256SUMS` 和 `<component>-<target>.tar.xz`。归档根目录含 `libscoop_skia.a`、`include/skia/`、`licenses/` 和 `support.json`。SkParagraph、SkShaper、SkUnicode、HarfBuzz、PDF 子集化、SVG、PNG／JPEG／WebP 编解码与 GIF 读取共用一份原生库。不要再链接独立构建的 HarfBuzz。
+
+| 组件 | 适用目标 |
+| --- | --- |
+| `skia` | macOS arm64 和 x86_64，iOS arm64 设备和模拟器，Linux GNU arm64 和 x86_64，鸿蒙 arm64，Windows x64 MSVC UCRT 和 LLVM-MinGW 两种 CRT，Wasm GC 的 WebGL 版本 |
+| `skia-webgpu` | Wasm GC 的 WebGL + WebGPU 版本，需链接 emdawnwebgpu |
+
+两个 Wasm 包都启用 SIMD128。Wasm 与鸿蒙自带的 FreeType 通过 Brotli 读取 WOFF2。其他平台继续采用原有系统字体后端。版本和目标组合由 [发布脚本](scripts/release.py) 校验。后续如采用 PDFium，作为独立组件维护自己的头文件、库、许可和校验值，普通 UI 不需要下载或链接它。
+
+## 本地构建
+
+详见[构建说明](scripts/README.md)。以下例子在 Apple Silicon 上运行，GN 和 Ninja 在 PATH 中。
+
+```sh
+python3 -m unittest discover -s scripts/tests
+target=aarch64-apple-darwin
+python3 scripts/build_skia.py --target "$target" --build-dir "tmp/$target"
+python3 scripts/release.py pack --target "$target" --prefix "tmp/$target/prefix"
+```
+
+本地 UI 维护可设置 `SCOOP_UI_SUPPORT_DIR` 指向本仓库的 `dist/`。常规使用由消费仓库锁定官方版本和各文件摘要，不需要本仓库的源代码及原生编译工具。
+
+[工作流](.github/workflows/release.yml) 在 PR 和手动触发时验证完整矩阵。推送形如 `v0.1.0` 的版本标签可触发发布。手动在 main 上指定新版本时，工作流会在矩阵通过后创建对应标签并发布。留空只做验证。上传前校验文件集合与摘要，已发布版本不会覆盖。新增目标或依赖时需同步更新矩阵、许可、源码摘要和消费仓库的版本锁。

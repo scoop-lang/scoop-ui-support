@@ -13,10 +13,13 @@
 | VulkanMemoryAllocator（Linux GNU） | [GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/tree/eb744ea7a2b17040121b4bbb4d6f9e8a77e3cae7)，与 Skia DEPS 一致，附 [MIT 许可](VulkanMemoryAllocator-LICENSE.txt) |
 | D3D12MemoryAllocator（Windows） | [GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator](https://github.com/GPUOpen-LibrariesAndSDKs/D3D12MemoryAllocator/tree/169895d529dfce00390a20e69c2f516066fe7a3b) |
 | SPIRV-Cross（Windows） | [KhronosGroup/SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross/tree/b8fcf307f1f347089e3c46eb4451d27f32ebc8d3) |
-| zlib（Windows） | [Chromium zlib](https://chromium.googlesource.com/chromium/src/third_party/zlib/+/646b7f569718921d7d4b5b8e22572ff6c76f2596) |
+| libwebp | [webmproject/libwebp](https://github.com/webmproject/libwebp/tree/845d5476a866141ba35ac133f856fa62f0b7445f)，含静态编解码实现 |
+| Brotli | [google/brotli](https://github.com/google/brotli/tree/6d03dfbedda1615c4cba1211f8d81735575209c8)，自带 FreeType 的 WOFF2 解码 |
+| Wuffs | [google/wuffs](https://github.com/google/wuffs/tree/e3f919ccfe3ef542cfc983a82146070258fb57f8)，用于 GIF |
+| zlib（Windows、Wasm） | [Chromium zlib](https://chromium.googlesource.com/chromium/src/third_party/zlib/+/646b7f569718921d7d4b5b8e22572ff6c76f2596) |
 | FreeType（HMOS、Wasm） | [freetype/freetype](https://github.com/freetype/freetype/tree/264b5fbf5b912b39f98d038bf75d39be0a73f21b)，同一 Skia DEPS 固定版本 |
 
-归档保留上游 tar 内容，仅将 gzip 压缩改为 xz；源码、许可及版权声明均保留。常用许可另置于本目录，随既有发行许可收集流程发布。Darwin 使用所选 macOS SDK 的系统 zlib，不额外编入另一份 zlib。
+原始 12 份依赖沿用经 xz 重压缩的上游 tar 内容，见[源码镜像](https://github.com/scoop-lang/scoop-ui-support/releases/tag/sources-skia-f326a1e25fc7)。新增依赖使用上游 gzip 归档。所有输入按 [SHA256SUMS](SHA256SUMS) 校验；源码、许可及版权声明均保留。常用许可另置于本目录，随既有发行许可收集流程发布。Darwin 使用所选 macOS SDK 的系统 zlib，不额外编入另一份 zlib。
 
 iOS 设备和模拟器分别使用 `iphoneos`、`iphonesimulator` SDK。两者的归档均为 arm64 单架构，`patches/ios-arm64.patch` 从上游 iOS arm64 选择中移除额外的 arm64e 切片。两个目标各自链接 SDK 的 zlib、Metal 和 CoreText。
 
@@ -24,7 +27,7 @@ Windows 不依赖外置 `icudtl.dat`；将同一 ICU common 数据通过上游�
 
 各平台从本仓库运行 [Skia 构建脚本](../../scripts/README.md)。
 
-macOS 使用 Ganesh Metal、CPU raster、PathOps、SkParagraph、HarfBuzz、SkUnicode Apple、ICU Bidi、Skia SVG／skresources／Expat 与 PNG／JPEG 解码。启用 PDF、zlib 和 HarfBuzz 字体子集。关闭 Graphite／Dawn／Vulkan／GL、工具和其他可选图像编码器。Expat 按上述 DEPS 版本静态构建，不依赖宿主的系统 Expat。`patches/graphics-pathops.patch` 将 PathOps 作为 skia 静态库的直接公共依赖；独立导出路径相交 API，供区域可见性查询使用。需要 Python、GN、Ninja、Xcode 和 Apple Clang；GN 可经 `--gn` 指定已有可执行文件，普通应用不构建工具、不运行依赖同步程序、不联网。
+macOS 使用 Ganesh Metal、CPU raster、PathOps、SkParagraph、HarfBuzz、SkUnicode Apple、ICU Bidi、Skia SVG／skresources／Expat 与 PNG／JPEG／WebP 编解码。启用 PDF、zlib 和 HarfBuzz 字体子集。关闭 Graphite／Dawn／Vulkan／GL、工具和其他可选图像编码器。Expat 按上述 DEPS 版本静态构建，不依赖宿主的系统 Expat。`patches/graphics-pathops.patch` 将 PathOps 作为 skia 静态库的直接公共依赖；独立导出路径相交 API，供区域可见性查询使用。需要 Python、GN、Ninja、Xcode 和 Apple Clang；GN 可经 `--gn` 指定已有可执行文件，普通应用不构建工具、不运行依赖同步程序、不联网。
 
 Windows 同一入口将 Metal 换为 Ganesh Direct3D 12，字体使用 DirectWrite；其他启用模块相同。三个完整 Windows target 使用各自的 `--cc`（Microsoft 为 clang-cl，MinGW 为相应 CRT prefix 的 clang），C++ driver 从同一目录选择或通过 `--cxx` 指定。Microsoft 构建在匹配发行配置的 x64 MSVC／Windows SDK 开发环境运行。各 target 使用独立 build-dir，输出仍为目标目录中的 `libscoop_skia.a`，格式为包含对应 COFF 对象的普通 archive。
 
@@ -36,7 +39,7 @@ HMOS 使用 `aarch64-unknown-linux-ohos`、OHOS sysroot 与配套 LLVM 22，启�
 
 Darwin ARM64 与 x86_64 分别在独立工作目录构建。CPU 由 `--target` 指定，macOS 最低部署版本默认 15.0，可用 `MACOSX_DEPLOYMENT_TARGET` 覆盖；SDK 默认使用当前 Xcode 的 macosx，也可用 `--sdk` 显式选择。`patches/macos-deployment.patch` 将 Skia 硬编码的 macOS 11 target 改为 GN 参数，让 C++／Objective-C++ 与 C／assembly 使用同一部署版本。没有屏蔽 SDK 可用性错误。
 
-`patches/text-baselines.patch` 修正 SkParagraph 的公共基线与实际绘制坐标差异，并让同一行的 ideographic placeholder 使用计入对象高度前确定的文字基线距离。对象改变行高时仍共用同一参照，不因前一个对象的高度改变后一个对象的基线。补丁在公共文本层生效，Scoop 和 UI 无需移动已排好的对象作补偿；回归归属 graphics.text 的 scoop.test，平台验证范围见 [图形文字规范](../../docs/specs/SCOOP-GRAPHICS-TEXT-SPEC.md)。
+`patches/text-baselines.patch` 修正 SkParagraph 的公共基线与实际绘制坐标差异，并让同一行的 ideographic placeholder 使用计入对象高度前确定的文字基线距离。对象改变行高时仍共用同一参照，不因前一个对象的高度改变后一个对象的基线。补丁在公共文本层生效，Scoop 和 UI 无需移动已排好的对象作补偿；回归归属 graphics.text 的 scoop.test，平台验证范围见 [图形文字规范](https://github.com/scoop-lang/scoop-ui/blob/main/docs/specs/SCOOP-GRAPHICS-TEXT-SPEC.md)。
 
 GN 生成与 Ninja 的 Python 辅助命令都使用启动准备脚本的解释器。`patches/python-command.patch` 将上游归档／复制规则写死的 python3 改为显式参数，避免 Windows PATH 中的旧启动器影响构建；路径按平台 shell 规则引用，不修改用户 PATH 中的工具。
 
@@ -46,4 +49,4 @@ graphics 绑定使用 `SK_RELEASE`，与预编译的 release Skia 保持相同�
 
 `patches/paragraph-lines.patch` 在固定版本的 SkParagraph 上添加两个非虚入口，按行遍历已布局字形和绘制选中行。字形、源簇、样式和裁剪取自同一份绘制缓存。升级 Skia 时需复核每条前景记录含一个定位字形 run 的约定。常规段落绘制仍走上游入口。
 
-同一份静态归档提供 SkPDF。默认未启用 JPEG 编码，使用原生文档接口时需设置 `SkPDF::Metadata::allowNoJpegs` 或提供成对的 JPEG 编解码回调。包外验证见 [文字输出测试](../../src/scoop.graphics.text/tests-cones/output)，包含两页不同尺寸、字体回退、连字、组合字符、路径和图像。
+同一份静态归档提供 SkPDF。使用 `SkPDF::JPEG::MetadataWithCallbacks()` 和显式的编码品质可对不透明位图使用 JPEG 压缩。默认品质仍为无损。包外验证见 [文字输出测试](https://github.com/scoop-lang/scoop-ui/blob/main/src/scoop.graphics.text/tests-cones/output)，包含两页不同尺寸、字体回退、连字、组合字符、路径和图像。
