@@ -1,6 +1,6 @@
 # Scoop UI Support
 
-这里维护 [Scoop UI](https://github.com/scoop-lang/scoop-ui) 使用的原生图形和排版依赖。按目标平台预编译，每个版本只需在这里构建一次。应用与 UI 仓库可复用同一份静态库和头文件。
+这里维护 [Scoop UI](https://github.com/scoop-lang/scoop-ui) 和 [Scoop PDF](https://github.com/scoop-lang/scoop-pdf) 使用的原生图形、排版与阅读依赖。Skia 与 PDFium 分开发版，消费端按组件及目标固定版本和摘要。
 
 [上游源码、补丁与许可](vendor/skia/README.md) · [固定源码摘要](vendor/skia/SHA256SUMS) · [预编译包](https://github.com/scoop-lang/scoop-ui-support/releases)
 
@@ -8,14 +8,17 @@
 
 ## 使用与发布
 
-正式版本附带 `SHA256SUMS` 和 `<component>-<target>.tar.xz`。归档根目录含 `libscoop_skia.a`、`include/skia/`、`licenses/` 和 `support.json`。SkParagraph、SkShaper、SkUnicode、HarfBuzz、PDF 子集化、SVG、PNG／JPEG／WebP 编解码与 GIF 读取共用一份原生库。不要再链接独立构建的 HarfBuzz。
+正式版本附带 `SHA256SUMS` 和 `<component>-<target>.tar.xz`。Skia 归档根目录含 `libscoop_skia.a`、`include/skia/`、`licenses/` 和 `support.json`。SkParagraph、SkShaper、SkUnicode、HarfBuzz、PDF 子集化、SVG、PNG／JPEG／WebP 编解码与 GIF 读取共用一份原生库。不要再链接独立构建的 HarfBuzz。
 
 | 组件 | 适用目标 |
 | --- | --- |
 | `skia` | macOS arm64 和 x86_64，iOS arm64 设备和模拟器，Linux GNU arm64 和 x86_64，鸿蒙 arm64，Windows x64 MSVC UCRT 和 LLVM-MinGW 两种 CRT，Wasm GC 的 WebGL 版本 |
 | `skia-webgpu` | Wasm GC 的 WebGL + WebGPU 版本，需链接 emdawnwebgpu |
+| `pdfium` | macOS、Linux GNU 的 arm64 和 x86_64，iOS arm64 设备和模拟器，Windows x64 的 MSVC 与两种 MinGW CRT |
 
-两个 Wasm 包都启用 SIMD128。Wasm 与鸿蒙自带的 FreeType 通过 Brotli 读取 WOFF2。其他平台继续采用原有系统字体后端。版本和目标组合由 [发布脚本](scripts/release.py) 校验。后续如采用 PDFium，作为独立组件维护自己的头文件、库、许可和校验值，普通 UI 不需要下载或链接它。
+两个 Wasm 包都启用 SIMD128。Wasm 与鸿蒙自带的 FreeType 通过 Brotli 读取 WOFF2。其他平台继续采用原有系统字体后端。版本和目标组合由 [发布脚本](scripts/release.py) 校验。
+
+[PDFium 阅读组件](vendor/pdfium/README.md) 使用独立动态库。其归档含 `include/pdfium/`、目标运行库、原始构建记录、许可与 `support.json`。仅使用 UI 或调用 SkPDF 生成文件时无需下载。阅读组件使用[独立工作流](.github/workflows/pdfium.yml)核验并封装上游固定版本，不重新构建 Skia。
 
 ## 本地构建
 
@@ -30,6 +33,6 @@ python3 scripts/release.py pack --target "$target" --prefix "tmp/$target/prefix"
 
 本地 UI 维护可设置 `SCOOP_UI_SUPPORT_DIR` 指向本仓库的 `dist/`。常规使用由消费仓库锁定官方版本和各文件摘要，不需要本仓库的源代码及原生编译工具。
 
-[工作流](.github/workflows/release.yml) 在 PR 和普通手动验证时只用 Linux 与 Windows。鸿蒙用 x86_64 Linux 上的 Scoop 工具链交叉编译。只有正式发版或手动勾选 `apple` 时才构建四个 Apple 目标，只申请一台 `macos-26` ARM64 主机，在同一作业中依次生成四份 SDK。Intel macOS 通过交叉编译生成。每个目标完成后单独保存归档，源码缓存与 GN 工具在作业内共享。推送形如 `v0.1.0` 的版本标签可触发发布。手动在 main 上指定新版本时，工作流会在矩阵通过后创建对应标签并发布。留空只做验证。
+[工作流](.github/workflows/release.yml) 在 PR 和普通手动验证时只用 Linux 与 Windows。鸿蒙用 x86_64 Linux 上的 Scoop 工具链交叉编译。只有正式发版或手动勾选 `apple` 时才构建四个 Apple 目标，只申请一台 `macos-26` ARM64 主机，在同一作业中依次生成四份 SDK。Intel macOS 通过交叉编译生成。每个目标完成后单独保存归档，源码缓存与 GN 工具在作业内共享。直接推送形如 `v0.1.0` 的版本标签触发 Skia 发布。PDFium 版本请仅在 main 上手动执行 PDFium SDKs 工作流，由它创建标签。手动在 main 上指定新版本时，工作流会在矩阵通过后创建对应标签并发布。留空只做验证。
 
 若上一次 main 手动构建因运行器不足中断，可在运行器配置调整后给 `reuse_run` 指定原 Actions run ID。只有构建脚本、固定依赖、工具链和原运行器一致且构建成功的归档会被复用。已更换运行器的目标会重建。上传前校验文件集合与摘要，已发布版本不会覆盖。新增目标或依赖时需同步更新矩阵、许可、源码摘要和消费仓库的版本锁。

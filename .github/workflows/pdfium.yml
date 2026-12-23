@@ -1,0 +1,137 @@
+name: PDFium SDKs
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/pdfium.yml'
+      - 'scripts/pdfium.py'
+      - 'scripts/source.py'
+      - 'scripts/release.py'
+      - 'scripts/tests/*pdfium*'
+      - 'vendor/pdfium/**'
+      - 'LICENSE-*'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/pdfium.yml'
+      - 'scripts/pdfium.py'
+      - 'scripts/source.py'
+      - 'scripts/release.py'
+      - 'scripts/tests/*pdfium*'
+      - 'vendor/pdfium/**'
+      - 'LICENSE-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        description: 'Optional new vMAJOR.MINOR.PATCH release on main for PDFium only'
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pdfium-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Verify recipes, locked inputs and all binary platforms
+        run: |
+          python -m unittest discover -s scripts/tests
+          python scripts/pdfium.py pack
+          python scripts/pdfium.py check
+          (cd dist/pdfium && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pdfium
+          path: dist/pdfium/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-26.04, target: x86_64-unknown-linux-gnu}
+          - {runner: ubuntu-26.04-arm, target: aarch64-unknown-linux-gnu}
+          - {runner: windows-2025, target: x86_64-pc-windows-msvc-ucrt}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: pdfium
+          path: dist
+      - name: Extract the exact packaged runtime
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          mkdir sdk
+          tar -xJf "dist/pdfium-$TARGET.tar.xz" -C sdk
+      - name: Exercise the C SDK on Linux
+        if: runner.os == 'Linux'
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -Isdk/include/pdfium scripts/tests/pdfium_smoke.c \
+            -Lsdk/lib -lpdfium -Wl,-rpath,"$PWD/sdk/lib" -o smoke
+          ./smoke
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - name: Exercise the shared Windows DLL through its import library
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          cl /nologo /std:c11 /Isdk\include\pdfium scripts\tests\pdfium_smoke.c sdk\lib\pdfium.dll.lib /Fe:sdk\bin\smoke.exe || exit /b 1
+          sdk\bin\smoke.exe
+
+  publish:
+    needs: smoke
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pdfium
+          path: dist
+      - name: Release only the validated PDFium SDKs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.version }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd dist
+          sha256sum -c SHA256SUMS
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ -z "$draft" ]; then
+            gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+            gh release create "$TAG" --verify-tag --draft --title "PDFium SDKs $TAG" \
+              --notes "PDFium only. Dynamic C libraries, matching headers, build metadata and licenses. Skia stays at v0.1.0."
+          elif [ "$draft" != true ]; then
+            echo "Use a new version for a published release." >&2
+            exit 1
+          fi
+          test "$(gh api "repos/$GH_REPO/git/refs/tags/$TAG" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release upload "$TAG" pdfium-*.tar.xz SHA256SUMS --clobber
+          gh release edit "$TAG" --draft=false --latest=false
