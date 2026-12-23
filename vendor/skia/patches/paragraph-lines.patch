@@ -1,0 +1,85 @@
+--- a/modules/skparagraph/include/Paragraph.h
++++ b/modules/skparagraph/include/Paragraph.h
+@@ -100,4 +100,13 @@
+     using Visitor = std::function<void(int lineNumber, const VisitorInfo*)>;
+     virtual void visit(const Visitor&) = 0;
++
++    // Nonvirtual extensions for paragraphs produced by the bundled builder.
++    // Source offsets are paragraph UTF-8 bytes, or relative to the synthetic string.
++    using LineRunVisitor = std::function<void(size_t, const VisitorInfo&, const uint32_t* ends,
++                                               bool ltr, const SkString& synthetic)>;
++    void visitLineRuns(size_t first, size_t end, const LineRunVisitor&);
++    using BlobTransform = std::function<sk_sp<SkTextBlob>(const sk_sp<SkTextBlob>&)>;
++    void paintLines(SkCanvas*, SkScalar x, SkScalar y, size_t first, size_t end,
++                    const BlobTransform& transform);
+
+     struct ExtendedVisitorInfo {
+--- a/modules/skparagraph/src/ParagraphImpl.cpp
++++ b/modules/skparagraph/src/ParagraphImpl.cpp
+@@ -246,5 +246,66 @@
+     CanvasParagraphPainter painter(canvas);
+     paint(&painter, x, y);
++}
++
++void Paragraph::paintLines(SkCanvas* canvas, SkScalar x, SkScalar y, size_t first, size_t end,
++                           const BlobTransform& transform) {
++    class Painter final : public CanvasParagraphPainter {
++    public:
++        Painter(SkCanvas* c, const BlobTransform& t) : CanvasParagraphPainter(c), fTransform(t) {}
++        void drawTextBlob(const sk_sp<SkTextBlob>& blob, SkScalar px, SkScalar py,
++                          const SkPaintOrID& paint) override {
++            CanvasParagraphPainter::drawTextBlob(fTransform && blob ? fTransform(blob) : blob,
++                                                  px, py, paint);
++        }
++    private:
++        const BlobTransform& fTransform;
++    } painter(canvas, transform);
++    auto lines = static_cast<ParagraphImpl*>(this)->lines();
++    for (size_t n = first; n < end && n < lines.size(); ++n) {
++        lines[n].paint(&painter, x, y);
++    }
++}
++
++void Paragraph::visitLineRuns(size_t first, size_t end, const LineRunVisitor& visitRun) {
++    auto* impl = static_cast<ParagraphImpl*>(this);
++    auto lines = impl->lines();
++    for (size_t n = first; n < end && n < lines.size(); ++n) {
++        auto& line = lines[n];
++        line.ensureTextBlobCachePopulated();
++        for (auto& rec : line.fTextBlobCache) {
++            if (!rec.fBlob) continue;
++            const Run& r = *rec.fVisitor_Run;
++            SkString synthetic;
++            if (&r == line.ellipsis()) synthetic = impl->paragraphStyle().getEllipsis();
++            if (&r == line.hyphen()) synthetic = impl->paragraphStyle().getSoftHyphenString();
++            SkTextBlob::Iter iter(*rec.fBlob);
++            SkTextBlob::Iter::ExperimentalRun run;
++            size_t pos = rec.fVisitor_Pos;
++            while (iter.experimentalNext(&run)) {
++                std::vector<uint32_t> starts(run.count + 1), ends(run.count);
++                for (int i = 0; i < run.count; ++i, ++pos) {
++                    if (synthetic.isEmpty()) {
++                        const size_t start = r.globalClusterIndex(pos);
++                        starts[i] = SkToU32(start);
++                        ends[i] = start < impl->text().size()
++                            ? SkToU32(impl->cluster(impl->clusterIndex(start)).textRange().end)
++                            : starts[i];
++                    } else {
++                        starts[i] = SkToU32(r.clusterIndex(pos));
++                        ends[i] = SkToU32(synthetic.size());
++                        for (size_t j = 0; j < r.size(); ++j) {
++                            size_t next = r.clusterIndex(j);
++                            if (next > starts[i] && next < ends[i]) ends[i] = SkToU32(next);
++                        }
++                    }
++                }
++                starts[run.count] = *std::max_element(ends.begin(), ends.end());
++                VisitorInfo info{run.font, rec.fOffset, rec.fClipRect.fRight, run.count,
++                                 run.glyphs, run.positions, starts.data(), 0};
++                visitRun(n, info, ends.data(), r.leftToRight(), synthetic);
++            }
++        }
++    }
+ }
+
+ void ParagraphImpl::paint(ParagraphPainter* painter, SkScalar x, SkScalar y) {

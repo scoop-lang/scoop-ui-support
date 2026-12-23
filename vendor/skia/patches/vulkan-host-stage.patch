@@ -1,0 +1,12 @@
+diff --git a/src/gpu/ganesh/vk/GrVkImage.cpp b/src/gpu/ganesh/vk/GrVkImage.cpp
+--- a/src/gpu/ganesh/vk/GrVkImage.cpp
++++ b/src/gpu/ganesh/vk/GrVkImage.cpp
+@@ -320,6 +320,7 @@
+ VkPipelineStageFlags GrVkImage::LayoutToPipelineSrcStageFlags(const VkImageLayout layout) {
+     if (VK_IMAGE_LAYOUT_GENERAL == layout) {
+-        return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
++        // LayoutToSrcAccessMask(GENERAL) includes host writes, outside ALL_COMMANDS.
++        return VK_PIPELINE_STAGE_ALL_COMMANDS_BIT | VK_PIPELINE_STAGE_HOST_BIT;
+     } else if (VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL == layout ||
+                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL == layout) {
+         return VK_PIPELINE_STAGE_TRANSFER_BIT;
