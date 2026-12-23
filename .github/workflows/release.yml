@@ -6,6 +6,14 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      apple:
+        description: 'Also build the Apple SDKs in one ARM64 job'
+        type: boolean
+        default: false
+      reuse_run:
+        description: 'Optional previous main dispatch with matching native inputs'
+        type: string
+        required: false
       version:
         description: 'Optional new vMAJOR.MINOR.PATCH tag to create after validation on main'
         type: string
@@ -13,12 +21,14 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ui-support-${{ github.ref }}
   cancel-in-progress: false
 
 env:
+  APPLE: ${{ github.ref_type == 'tag' || inputs.apple == true || (github.event_name == 'workflow_dispatch' && inputs.version != '') }}
   SCOOP_VERSION: 0.1.8
   TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
 
@@ -28,9 +38,12 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
+      apple: ${{ steps.select.outputs.apple }}
+      build: ${{ steps.select.outputs.build }}
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@v7
         with:
@@ -39,10 +52,22 @@ jobs:
         run: python -m unittest discover -s scripts/tests
       - name: Select components and targets
         id: select
-        run: echo "matrix=$(python scripts/release.py matrix)" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REUSE_RUN: ${{ inputs.reuse_run }}
+        run: python .github/scripts/plan.py >> "$GITHUB_OUTPUT"
+      - if: steps.select.outputs.restored != '0'
+        uses: actions/upload-artifact@v7
+        with:
+          name: restored
+          path: reuse/*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   build:
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -88,8 +113,6 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64
-      - if: runner.os == 'macOS'
-        run: brew install ninja
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -102,15 +125,25 @@ jobs:
           python .github/scripts/build.py
           python scripts/release.py pack --component "$COMPONENT" --target "$TARGET" --prefix tmp/prefix
       - name: Link and run the installed SDK
-        if: matrix.os == 'linux' || matrix.os == 'wasm' || matrix.target == 'aarch64-apple-darwin'
+        if: runner.os == 'Linux'
         run: |
           mkdir tmp/check
           tar -xJf "dist/$COMPONENT-$TARGET.tar.xz" -C tmp/check
           flags=(-std=c++20 -DSK_RELEASE -DSK_GANESH -fno-rtti -Itmp/check/include/skia scripts/tests/smoke.cpp tmp/check/libscoop_skia.a)
           case "$TARGET" in
-            *-apple-darwin)
-              clang++ "${flags[@]}" -o tmp/smoke -Wl,-dead_strip -framework Foundation -framework CoreGraphics -framework CoreText -framework CoreFoundation -framework Metal -framework IOSurface -lz
-              tmp/smoke ;;
+            *-linux-ohos)
+              sdk=$(scoopup show | sed -n 's/^Root: //p')
+              bin="$sdk/libexec/llvm/bin"
+              native="$sdk/lib/$TARGET/native"
+              builtins=("$native"/llvm/lib/clang/*/lib/aarch64-linux-ohos/libclang_rt.builtins.a)
+              "$bin/clang++" --target="$TARGET" --sysroot="$native/sysroot" \
+                -D_LIBCPP_ENABLE_EXPERIMENTAL -fPIC -fno-emulated-tls -nostdinc++ \
+                -isystem "$native/llvm/include/libcxx-ohos/include/c++/v1" \
+                -nostdlib -shared -fuse-ld=lld -Wl,--no-undefined -Wl,--gc-sections \
+                "${flags[@]}" -L"$native/llvm/lib/aarch64-linux-ohos" \
+                -L"$native/sysroot/usr/lib/aarch64-linux-ohos" \
+                -lc++_shared -lz -lEGL -lGLESv3 -lm -ldl -lc "${builtins[@]}" -o tmp/smoke.so
+              file tmp/smoke.so | grep -i aarch64 ;;
             *-linux-gnu)
               clang++ "${flags[@]}" -o tmp/smoke -lfontconfig -lfreetype -lz -lEGL -lGLESv2 -pthread -ldl
               tmp/smoke ;;
@@ -127,8 +160,59 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  apple:
+    name: Apple SDKs (macos-26 arm64)
+    needs: plan
+    if: needs.plan.outputs.apple != '[]'
+    runs-on: macos-26
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: scripts/registry
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Verify Apple Silicon and install Ninja once
+        run: |
+          uname -m
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          command -v ninja || brew install ninja
+      - name: Build aarch64-apple-darwin
+        if: contains(fromJSON(needs.plan.outputs.apple), 'aarch64-apple-darwin')
+        uses: ./.github/actions/apple-sdk
+        with:
+          target: aarch64-apple-darwin
+      - name: Build x86_64-apple-darwin
+        if: contains(fromJSON(needs.plan.outputs.apple), 'x86_64-apple-darwin')
+        uses: ./.github/actions/apple-sdk
+        with:
+          target: x86_64-apple-darwin
+      - name: Build aarch64-apple-ios
+        if: contains(fromJSON(needs.plan.outputs.apple), 'aarch64-apple-ios')
+        uses: ./.github/actions/apple-sdk
+        with:
+          target: aarch64-apple-ios
+      - name: Build aarch64-apple-ios-sim
+        if: contains(fromJSON(needs.plan.outputs.apple), 'aarch64-apple-ios-sim')
+        uses: ./.github/actions/apple-sdk
+        with:
+          target: aarch64-apple-ios-sim
+
   verify:
-    needs: build
+    needs: [plan, build, apple]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped') &&
+      (needs.apple.result == 'success' || needs.apple.result == 'skipped')
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7
@@ -139,7 +223,10 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Validate the complete matrix
-        run: python3 scripts/release.py check
+        run: |
+          options=()
+          if [[ "$APPLE" != true ]]; then options+=(--skip-apple); fi
+          python3 scripts/release.py check "${options[@]}"
       - uses: actions/upload-artifact@v7
         with:
           name: checksums

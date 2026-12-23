@@ -36,6 +36,20 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual(len(lines), len(expected))
         self.assertTrue(all(s.startswith(hashlib.sha256(b"test").hexdigest()) for s in lines))
 
+    def test_only_apple_sdks_require_apple_silicon(self):
+        full = release.matrix()
+        normal = release.matrix(apple=False)
+        self.assertEqual(len(full) - len(normal), 4)
+        for row in full:
+            if row["os"] in ("darwin", "ios"):
+                self.assertEqual(row["runner"], "macos-26")
+                self.assertNotIn(row, normal)
+            else:
+                self.assertIn(row, normal)
+                self.assertFalse(row["runner"].startswith(("macos", "xcode")))
+        ohos = next(r for r in normal if r["os"] == "hmos")
+        self.assertEqual(ohos["runner"], "ubuntu-26.04")
+
     def test_locked_sources(self):
         required = [
             *skia.PACKAGES,

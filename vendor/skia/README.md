@@ -15,7 +15,7 @@
 | SPIRV-Cross（Windows） | [KhronosGroup/SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross/tree/b8fcf307f1f347089e3c46eb4451d27f32ebc8d3) |
 | libwebp | [webmproject/libwebp](https://github.com/webmproject/libwebp/tree/845d5476a866141ba35ac133f856fa62f0b7445f)，含静态编解码实现 |
 | Brotli | [google/brotli](https://github.com/google/brotli/tree/6d03dfbedda1615c4cba1211f8d81735575209c8)，自带 FreeType 的 WOFF2 解码 |
-| Wuffs | [google/wuffs](https://github.com/google/wuffs/tree/e3f919ccfe3ef542cfc983a82146070258fb57f8)，用于 GIF |
+| Wuffs | [google/wuffs-mirror-release-c](https://github.com/google/wuffs-mirror-release-c/tree/e3f919ccfe3ef542cfc983a82146070258fb57f8)，用于 GIF |
 | zlib（Windows、Wasm） | [Chromium zlib](https://chromium.googlesource.com/chromium/src/third_party/zlib/+/646b7f569718921d7d4b5b8e22572ff6c76f2596) |
 | FreeType（HMOS、Wasm） | [freetype/freetype](https://github.com/freetype/freetype/tree/264b5fbf5b912b39f98d038bf75d39be0a73f21b)，同一 Skia DEPS 固定版本 |
 

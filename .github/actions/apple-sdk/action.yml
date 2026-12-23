@@ -1,0 +1,21 @@
+name: Build one Apple SDK
+description: Cross-compile, link and retain one target on the shared Apple Silicon runner
+inputs:
+  target:
+    description: Scoop target triple
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python .github/scripts/apple.py "$TARGET"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: skia-${{ inputs.target }}
+        path: dist/skia-${{ inputs.target }}.tar.xz
+        if-no-files-found: error
+        overwrite: true
+        compression-level: 0
+        retention-days: 7

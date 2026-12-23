@@ -14,13 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 WASM = "wasm32-unknown-wasmgc"
 
 
-def matrix():
+def matrix(apple=True):
     rows = []
     for name, target in TARGETS.items():
         if target.os == "windows":
             runner = "windows-2025"
-        elif target.os in ("darwin", "ios", "hmos"):
-            runner = "xcode-27"
+        elif target.os in ("darwin", "ios"):
+            if not apple:
+                continue
+            # Both Darwin architectures and iOS cross-compile on Apple Silicon.
+            runner = "macos-26"
+        elif target.os == "hmos":
+            # The Scoop x64 Linux SDK supplies the OHOS sysroot and target Clang.
+            runner = "ubuntu-26.04"
         else:
             runner = "ubuntu-26.04-arm" if target.arch == "aarch64" else "ubuntu-26.04"
         # The normal Wasm toolchain must not pull in Dawn. The WebGPU variant
@@ -75,8 +81,8 @@ def package(component, target, prefix, output):
     return path
 
 
-def checksums(directory):
-    expected = {archive_name(r["component"], r["target"]) for r in matrix()}
+def checksums(directory, apple=True):
+    expected = {archive_name(r["component"], r["target"]) for r in matrix(apple)}
     actual = {p.name for p in directory.glob("*.tar.xz")}
     if actual != expected:
         raise ValueError(f"Release archive mismatch: {sorted(expected ^ actual)}")
@@ -94,13 +100,14 @@ if __name__ == "__main__":
     parser.add_argument("--component", default="skia")
     parser.add_argument("--target", choices=TARGETS)
     parser.add_argument("--prefix", type=Path)
+    parser.add_argument("--skip-apple", action="store_true")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
     args = parser.parse_args()
     if args.operation == "matrix":
-        print(json.dumps({"include": matrix()}))
+        print(json.dumps({"include": matrix(not args.skip_apple)}))
     elif args.operation == "pack":
         if not args.target or not args.prefix:
             parser.error("pack requires --target and --prefix")
         package(args.component, args.target, args.prefix, args.output_dir)
     else:
-        checksums(args.output_dir)
+        checksums(args.output_dir, not args.skip_apple)
