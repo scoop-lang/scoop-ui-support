@@ -4,6 +4,20 @@ on:
   push:
     tags: ['v*']
   pull_request:
+    # Only native Skia inputs need the full build matrix.
+    paths:
+      - 'vendor/skia/**'
+      - 'scripts/build_skia*.py'
+      - 'scripts/skia_support.py'
+      - 'scripts/source.py'
+      - 'scripts/release.py'
+      - 'scripts/tests/test_build_skia.py'
+      - 'scripts/tests/test_release.py'
+      - 'scripts/tests/smoke.cpp'
+      - 'scripts/tests/triangle.inc'
+      - '.github/scripts/**'
+      - '.github/actions/apple-sdk/**'
+      - 'LICENSE-*'
   workflow_dispatch:
     inputs:
       apple:

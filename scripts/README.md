@@ -39,3 +39,48 @@ python3 scripts/build_skia.py --target "$target" --webgpu --build-dir "target/sk
 ## 验证
 
 在仓库根运行 `python3 -m unittest discover -s scripts/tests` 可检查各目标的配置和命令行参数。测试无需安装各平台 SDK。
+
+## PDFium
+
+使用 Python 3.11 及以上版本。首次打包从[固定来源](../vendor/pdfium/README.md)下载对应的 SDK，命中缓存仍核对 SHA-256。单目标开发使用 `--target`，离线执行加 `--offline`。完整发布在独立的 `dist/pdfium/` 中准备所有九个目标。
+
+```sh
+python3 scripts/pdfium.py pack --target aarch64-apple-darwin
+python3 scripts/pdfium.py pack
+python3 scripts/pdfium.py check
+```
+
+在 Apple Silicon 上验证两种 macOS 架构。运行 Intel 测试需要本机具备 x86_64 运行环境。
+
+```sh
+for target in aarch64-apple-darwin x86_64-apple-darwin; do
+  sdk="$PWD/tmp/check-$target"
+  mkdir -p "$sdk"
+  tar -xJf "dist/pdfium/pdfium-$target.tar.xz" -C "$sdk"
+  case "$target" in
+    aarch64-*) cpu=arm64 ;;
+    x86_64-*) cpu=x86_64 ;;
+  esac
+  clang -arch "$cpu" -std=c11 -I"$sdk/include/pdfium" scripts/tests/pdfium_smoke.c \
+    -L"$sdk/lib" -lpdfium -Wl,-rpath,"$sdk/lib" -o "$sdk/check"
+  "$sdk/check"
+done
+```
+
+iOS 使用对应的 Xcode SDK 验证 framework 链接，并在真实应用中另行验证签名和运行。
+
+```sh
+for target in aarch64-apple-ios aarch64-apple-ios-sim; do
+  sdk="$PWD/tmp/check-$target"
+  mkdir -p "$sdk"
+  tar -xJf "dist/pdfium/pdfium-$target.tar.xz" -C "$sdk"
+  case "$target" in
+    *-sim) platform=iphonesimulator; triple=arm64-apple-ios17.0-simulator ;;
+    *) platform=iphoneos; triple=arm64-apple-ios17.0 ;;
+  esac
+  xcrun --sdk "$platform" clang -target "$triple" -std=c11 -I"$sdk/include/pdfium" \
+    scripts/tests/pdfium_smoke.c -F"$sdk/lib" -framework pdfium -o "$sdk/check"
+done
+```
+
+[PDFium SDKs](../.github/workflows/pdfium.yml) 在 PR 和 main 上按改动路径执行。主线通过后使用 `gh workflow run pdfium.yml --ref main -f version=v0.2.0` 一类的命令发布新版本。省略版本只验证。该工作流只上传 PDFium 归档与独立的 `SHA256SUMS`，不移动已有 Skia 版本和 Latest 标记。后续请指定未使用的新标签。
