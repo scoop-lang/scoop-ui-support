@@ -1,5 +1,6 @@
-"""Allow maintainers to carry matching SDKs forward when hosted runners go offline."""
+"""Select native builds and verify any reused release or workflow artifacts."""
 
+import hashlib
 import json
 import os
 import subprocess
@@ -9,6 +10,54 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 from release import archive_name, matrix
+
+# The v0.1.1 recipe changed only bundled WOFF2 targets. Tie the reuse
+# decision to the reviewed native inputs, not to an OS allowlist forever.
+WOFF2_RECIPE = "3d160ccb4425943b1360301c87c891e9230a310dc9e890047ddf372d2df0ed22"
+
+
+def recipe_digest():
+    tree = subprocess.check_output(
+        [
+            "git",
+            "ls-tree",
+            "-r",
+            "HEAD",
+            "--",
+            "vendor/skia",
+            "vendor/pdfium/skia-v0.1.0.sha256",
+            "scripts/build_skia.py",
+            "scripts/build_skia_windows.py",
+            "scripts/build_skia_hmos.py",
+            "scripts/release.py",
+            "scripts/source.py",
+            "scripts/skia_support.py",
+            ".github/scripts/build.py",
+            ".github/actions/apple-sdk",
+            "LICENSE-APACHE",
+            "LICENSE-MIT",
+        ]
+    )
+    tools = f"{os.environ['SCOOP_VERSION']} {os.environ['TOOLS_REF']}"
+    return hashlib.sha256(tree + tools.encode("ascii")).hexdigest()
+
+
+def restore_unchanged(rows):
+    # Use the same official checksums as the PDFium joint-link gate.
+    lock = Path("vendor/pdfium/skia-v0.1.0.sha256")
+    hashes = {name: digest for digest, name in map(str.split, lock.read_text().splitlines())}
+    for row in rows:
+        if row["os"] in ("wasm", "hmos"):
+            continue
+        name = archive_name(row["component"], row["target"])
+        dest = Path("reuse") / name
+        dest.parent.mkdir(exist_ok=True)
+        url = f"https://github.com/scoop-lang/scoop-ui-support/releases/download/v0.1.0/{name}"
+        subprocess.run(["curl", "-fsSL", "--retry", "4", "-o", dest, url], check=True)
+        with dest.open("rb") as archive:
+            if hashlib.file_digest(archive, "sha256").hexdigest() != hashes[name]:
+                raise ValueError(f"Unverified Skia baseline: {name}")
+        print(f"Reusing {name} unchanged from v0.1.0", file=sys.stderr)
 
 
 def gh(*args):
@@ -72,8 +121,14 @@ def restore(run_id, rows):
 
 if __name__ == "__main__":
     rows = matrix(apple=os.environ["APPLE"] == "true")
-    if previous := os.environ.get("REUSE_RUN"):
+    if os.environ.get("WOFF2_PATCH") == "true":
+        if os.environ.get("REUSE_RUN") or recipe_digest() != WOFF2_RECIPE:
+            raise ValueError("The WOFF2-only patch requires the reviewed native recipe")
+        restore_unchanged(rows)
+    elif previous := os.environ.get("REUSE_RUN"):
         restore(previous, rows)
+    elif os.environ["GITHUB_EVENT_NAME"] == "pull_request" and recipe_digest() == WOFF2_RECIPE:
+        restore_unchanged(rows)
     todo = [
         r for r in rows if not (Path("reuse") / archive_name(r["component"], r["target"])).exists()
     ]

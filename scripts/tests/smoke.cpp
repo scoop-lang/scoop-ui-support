@@ -13,12 +13,18 @@
 #include "include/encode/SkPngEncoder.h"
 #include "include/encode/SkWebpEncoder.h"
 #include "third_party/externals/harfbuzz/src/hb.h"
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
 #include "include/ports/SkFontScanner_FreeType.h"
 #endif
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string_view>
+
+#ifdef SCOOP_TEST_BROTLI
+// Pull the public decoder into the same binary as Skia's private copy.
+extern "C" uint32_t BrotliDecoderVersion();
+#endif
 
 static bool roundTrip(const SkBitmap& src, sk_sp<SkData> data, bool lossless) {
     if (!data || !data->size()) return false;
@@ -52,7 +58,7 @@ int main() {
     auto bytes = dst.detachAsData();
     std::string_view pdf(static_cast<const char*>(bytes->data()), bytes->size());
     if (pdf.find("/DCTDecode") == std::string_view::npos) return 4;
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
     static constexpr unsigned char font[] = {
 #include "triangle.inc"
     };
@@ -60,6 +66,9 @@ int main() {
     int faces = 0;
     if (!SkFontScanner_Make_FreeType()->scanFile(&stream, &faces) || faces != 1) return 5;
     std::puts("WOFF2 decoded");
+#endif
+#ifdef SCOOP_TEST_BROTLI
+    if (BrotliDecoderVersion() == 0) return 6;
 #endif
     std::printf("HarfBuzz %s, PNG/JPEG/WebP and PDF passed\n", hb_version_string());
 }

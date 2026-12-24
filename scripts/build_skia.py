@@ -207,6 +207,7 @@ def prepare(args):
     if wasm:
         libraries = (*libraries, "zlib", "wuffs")
     if hmos or wasm:
+        patches.append(vendor / "patches/brotli-private.patch")
         packages = (*packages, FREETYPE_PACKAGE, BROTLI_PACKAGE)
         libraries = (*libraries, "freetype2", "brotli")
     headers_to_stage = (*HEADERS, ICU_HEADERS) if hmos or wasm else HEADERS
@@ -321,8 +322,8 @@ def prepare(args):
         build_skia_windows.combine(
             target, objects, staged, (*libraries, *build_skia_windows.ARCHIVES), platform_tools[-1]
         )
-    elif wasm:
-        # GN's Wasm archives include overlapping source sets. Ask Ninja for
+    elif wasm or hmos:
+        # The bundled font stack shares objects with complete archives. Ask Ninja for
         # their transitive object inputs and archive each path exactly once.
         paths = subprocess.check_output(
             [ninja, "-t", "inputs", *(f"lib{name}.a" for name in libraries)],
@@ -331,14 +332,14 @@ def prepare(args):
         ).splitlines()
         members = sorted({path for path in paths if path.endswith(".o")})
         if not members:
-            raise ValueError("No Wasm objects for the selected Skia targets")
+            raise ValueError("No objects for the selected Skia targets")
         response = objects / "skia-objects.rsp"
         response.write_text("\n".join(json.dumps(path) for path in members) + "\n")
         staged.unlink(missing_ok=True)
         subprocess.run(
             [platform_tools[-1], "qcs", staged, "@" + response.name], cwd=objects, check=True
         )
-    elif linux or hmos:
+    elif linux:
         staged.unlink(missing_ok=True)
         subprocess.run(
             [
