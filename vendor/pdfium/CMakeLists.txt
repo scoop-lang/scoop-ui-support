@@ -141,6 +141,8 @@ set(zlib_src adler32.c compress.c cpu_features.c crc32.c deflate.c inffast.c inf
              inftrees.c trees.c uncompr.c zutil.c)
 list(TRANSFORM zlib_src PREPEND "${third}/zlib/")
 add_library(zlib OBJECT ${zlib_src})
+# This is upstream zlib's portable source list, without SIMD dispatch objects.
+target_compile_definitions(zlib PRIVATE CPU_NO_SIMD)
 
 # ICU's bidi and character property tables are compiled into icuuc.
 file(STRINGS "${icu}/common/sources.txt" icu_src REGEX "^[a-z0-9_]+[.]cpp$")
@@ -204,6 +206,11 @@ endif()
 set_property(TARGET pdfium_check APPEND PROPERTY LINK_DEPENDS "${archive}")
 if(WIN32)
   target_link_libraries(pdfium_check PRIVATE advapi32 gdi32 user32)
+  if(MINGW)
+    # Resolve the matching libc++ and unwinder at link time. A machine-wide
+    # DLL on PATH may be missing or target the other MinGW CRT.
+    target_link_options(pdfium_check PRIVATE -static)
+  endif()
 elseif(EMSCRIPTEN)
   target_link_options(pdfium_check PRIVATE -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0
                      -sALLOW_MEMORY_GROWTH -sENVIRONMENT=node)
