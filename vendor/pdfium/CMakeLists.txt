@@ -68,6 +68,11 @@ set(zlib_src adler32.c compress.c cpu_features.c crc32.c deflate.c inffast.c inf
 list(TRANSFORM zlib_src PREPEND "${third}/zlib/")
 set(private_names "${CMAKE_CURRENT_BINARY_DIR}/private_names.h")
 
+# This file-local Little CMS helper has external C linkage. Qualify it
+# before probing so its pragma never matches CFX_Matrix::IsIdentity().
+set_property(SOURCE "${third}/lcms/src/src/cmstypes.c" APPEND PROPERTY
+             COMPILE_DEFINITIONS IsIdentity=cmsMHC2IsIdentity)
+
 function(use_private_names target)
   target_sources(${target} PRIVATE "${private_names}")
   if(MSVC)
