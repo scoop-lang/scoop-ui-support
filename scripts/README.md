@@ -42,45 +42,16 @@ python3 scripts/build_skia.py --target "$target" --webgpu --build-dir "target/sk
 
 ## PDFium
 
-使用 Python 3.11 及以上版本。首次打包从[固定来源](../vendor/pdfium/README.md)下载对应的 SDK，命中缓存仍核对 SHA-256。单目标开发使用 `--target`，离线执行加 `--offline`。完整发布在独立的 `dist/pdfium/` 中准备所有九个目标。
+构建需要 Python 3.11 以上、Clang、CMake 3.24 以上和 Ninja。第一次运行从[已锁定的 Gitiles 上游](../vendor/pdfium/sources.json)下载源文件，缓存到 `downloads/pdfium`。再次执行可加 `--offline`。构建产物放入 `dist/pdfium/`。
 
 ```sh
-python3 scripts/pdfium.py pack --target aarch64-apple-darwin
-python3 scripts/pdfium.py pack
-python3 scripts/pdfium.py check
+python3 scripts/pdfium.py pack --target aarch64-apple-darwin --smoke
+python3 scripts/pdfium.py pack --offline --smoke \
+  --target x86_64-apple-darwin --target aarch64-apple-ios --target aarch64-apple-ios-sim
 ```
 
-在 Apple Silicon 上验证两种 macOS 架构。运行 Intel 测试需要本机具备 x86_64 运行环境。
+`--smoke` 从压缩包取出头文件和库，强制链接全部成员，检查架构、平台和归档类型。在本机平台及 Node 中运行文档打开、选字、像素、导入和签名域检查。iOS、非本机 macOS 和鸿蒙使用交叉链接检查。编译并行度由 `--jobs` 设置。
 
-```sh
-for target in aarch64-apple-darwin x86_64-apple-darwin; do
-  sdk="$PWD/tmp/check-$target"
-  mkdir -p "$sdk"
-  tar -xJf "dist/pdfium/pdfium-$target.tar.xz" -C "$sdk"
-  case "$target" in
-    aarch64-*) cpu=arm64 ;;
-    x86_64-*) cpu=x86_64 ;;
-  esac
-  clang -arch "$cpu" -std=c11 -I"$sdk/include/pdfium" scripts/tests/pdfium_smoke.c \
-    -L"$sdk/lib" -lpdfium -Wl,-rpath,"$sdk/lib" -o "$sdk/check"
-  "$sdk/check"
-done
-```
+Linux GNU 对应架构使用 `--cc /path/to/clang`。鸿蒙还要提供 `--native-sysroot /path/to/native/sysroot`。Windows MSVC 在开发者环境下指定 `clang-cl.exe`，LLVM-MinGW 的两个目标分别指定相应工具链的 `clang.exe`。Wasm 先激活与 Scoop UI 一致的 Emscripten SDK。实际参数见 [CI 入口](pdfium_ci.py)。
 
-iOS 使用对应的 Xcode SDK 验证 framework 链接，并在真实应用中另行验证签名和运行。
-
-```sh
-for target in aarch64-apple-ios aarch64-apple-ios-sim; do
-  sdk="$PWD/tmp/check-$target"
-  mkdir -p "$sdk"
-  tar -xJf "dist/pdfium/pdfium-$target.tar.xz" -C "$sdk"
-  case "$target" in
-    *-sim) platform=iphonesimulator; triple=arm64-apple-ios17.0-simulator ;;
-    *) platform=iphoneos; triple=arm64-apple-ios17.0 ;;
-  esac
-  xcrun --sdk "$platform" clang -target "$triple" -std=c11 -I"$sdk/include/pdfium" \
-    scripts/tests/pdfium_smoke.c -F"$sdk/lib" -framework pdfium -o "$sdk/check"
-done
-```
-
-[PDFium SDKs](../.github/workflows/pdfium.yml) 在 PR 和 main 上按改动路径执行。主线通过后使用 `gh workflow run pdfium.yml --ref main -f version=v0.2.0` 一类的命令发布新版本。省略版本只验证。该工作流只上传 PDFium 归档与独立的 `SHA256SUMS`，不移动已有 Skia 版本和 Latest 标记。后续请指定未使用的新标签。
+完整目录执行 `python3 scripts/pdfium.py check`，核验全部 11 个目标后生成 `SHA256SUMS`。普通 PR 与主线 CI 只验证 Linux、鸿蒙、Wasm 和三种 Windows 配置。发布时在主线执行 `gh workflow run pdfium.yml --ref main -f version=v0.3.0`，后续选择尚未使用的标签。若只验证所有目标，传入 `-f apple=true` 并留空版本。四个 Apple 目标共用一个 ARM64 作业。独立工作流只上传 PDFium 归档与校验文件，保留已有 Skia 发行版和 Latest 标记。

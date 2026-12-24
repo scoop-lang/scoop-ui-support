@@ -2,7 +2,9 @@
 #include <assert.h>
 #include <stdio.h>
 
+#include <fpdf_edit.h>
 #include <fpdf_text.h>
+#include <scoop_pdfium.h>
 #include <fpdfview.h>
 
 /* One 64 x 48 pt page, a red square and the word Scoop. Offsets count LF bytes. */
@@ -42,6 +44,12 @@ static const char input[] =
     "415\n"
     "%%EOF\n";
 
+static int count_signature(FPDF_SIGNATURE signature, void* context) {
+    assert(signature);
+    (*(int*)context)++;
+    return 1;
+}
+
 int main(void) {
     FPDF_InitLibrary();
     FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(input, sizeof(input) - 1, NULL);
@@ -70,8 +78,19 @@ int main(void) {
     assert(red[0] == 0 && red[1] == 0 && red[2] == 255 && red[3] == 255);
     FPDFBitmap_Destroy(bitmap);
     FPDF_ClosePage(page);
+    FPDF_DOCUMENT copy = FPDF_CreateNewDocument();
+    const int index = 0;
+    assert(copy && scoop_pdfium_import_pages(copy, doc, &index, 1, 0));
+    assert(FPDF_GetPageCount(copy) == 1);
+    assert(scoop_pdfium_prepare_page_change(copy, -1));
+    FPDF_CloseDocument(copy);
+
+    int signatures = 0;
+    assert(scoop_pdfium_add_signature(doc, "SDK", 3, 1024));
+    assert(scoop_pdfium_visit_signatures(doc, count_signature, &signatures));
+    assert(signatures == 1);
     FPDF_CloseDocument(doc);
     FPDF_DestroyLibrary();
-    puts("PDFium C SDK: load, text, geometry and BGRA rendering passed");
+    puts("PDFium C SDK: load, text, rendering, import and signature field passed");
     return 0;
 }
