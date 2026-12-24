@@ -263,8 +263,9 @@ jobs:
 
   publish:
     if: >-
-      (github.event_name == 'push' && github.ref_type == 'tag') ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != '')
+      !cancelled() && needs.verify.result == 'success' &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''))
     needs: verify
     runs-on: ubuntu-26.04
     permissions:
