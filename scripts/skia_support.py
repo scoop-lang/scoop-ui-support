@@ -33,6 +33,7 @@ TARGETS = {
     "aarch64-unknown-linux-gnu": Target("linux", "aarch64"),
     "x86_64-unknown-linux-gnu": Target("linux", "x86_64"),
     "aarch64-unknown-linux-ohos": Target("hmos", "aarch64"),
+    "aarch64-linux-android": Target("android", "aarch64"),
     "x86_64-pc-windows-msvc-ucrt": Target("windows", "x86_64", "msvc-ucrt"),
     "x86_64-w64-windows-llvm-mingw-ucrt": Target("windows", "x86_64", "mingw-ucrt"),
     "x86_64-w64-windows-llvm-mingw-msvcrt": Target("windows", "x86_64", "mingw-msvcrt"),

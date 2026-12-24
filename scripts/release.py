@@ -24,8 +24,8 @@ def matrix(apple=True):
                 continue
             # Both Darwin architectures and iOS cross-compile on Apple Silicon.
             runner = "macos-26"
-        elif target.os == "hmos":
-            # The Scoop x64 Linux SDK supplies the OHOS sysroot and target Clang.
+        elif target.os in ("hmos", "android"):
+            # Both OHOS and NDK r30 use Linux x64 cross-compilers.
             runner = "ubuntu-26.04"
         else:
             runner = "ubuntu-26.04-arm" if target.arch == "aarch64" else "ubuntu-26.04"
@@ -62,6 +62,10 @@ def package(component, target, prefix, output):
         config = (headers / "include/config/SkUserConfig.h").read_text()
         if ("#define SK_DAWN 1" in config) != (component == "skia-webgpu"):
             raise ValueError("Wasm variant does not match the installed headers")
+    if TARGETS[target].os == "android":
+        for name in ("SkFontMgr_android_ndk.h", "SkFontMgr_android.h", "SkFontScanner_FreeType.h"):
+            if not (headers / "include/ports" / name).is_file():
+                raise ValueError(f"Missing Android font header {name}")
     output.mkdir(parents=True, exist_ok=True)
     path = output / archive_name(component, target)
     with tarfile.open(path, "w:xz", preset=3, dereference=True) as archive:

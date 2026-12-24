@@ -29,8 +29,8 @@ class PdfiumTests(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.cache = Path(directory.name)
 
-    def test_static_sdk_for_each_graphics_target(self):
-        targets = {item["target"] for item in matrix()}
+    def test_static_sdk_for_each_reader_target(self):
+        targets = {item["target"] for item in matrix()} - {"aarch64-linux-android"}
         self.assertEqual(targets, pdfium.TARGETS.keys())
         for target in targets:
             info = pdfium.identity(target)

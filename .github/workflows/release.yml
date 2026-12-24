@@ -7,6 +7,7 @@ on:
     # Only native Skia inputs need the full build matrix.
     paths:
       - 'vendor/skia/**'
+      - 'vendor/skia-v0.1.1.sha256'
       - 'scripts/build_skia*.py'
       - 'scripts/skia_support.py'
       - 'scripts/source.py'
@@ -24,8 +25,8 @@ on:
         description: 'Also build the Apple SDKs in one ARM64 job'
         type: boolean
         default: false
-      woff2_patch:
-        description: 'Rebuild bundled WOFF2 targets and verify unchanged v0.1.0 SDKs'
+      android_only:
+        description: 'Build Android and verify the unchanged Skia v0.1.1 SDKs'
         type: boolean
         default: false
       reuse_run:
@@ -48,6 +49,7 @@ concurrency:
 env:
   APPLE: ${{ github.ref_type == 'tag' || inputs.apple == true || (github.event_name == 'workflow_dispatch' && inputs.version != '') }}
   SCOOP_VERSION: 0.1.10
+  ANDROID_NDK_VERSION: 30.0.16248370
   TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
 
 jobs:
@@ -73,7 +75,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REUSE_RUN: ${{ inputs.reuse_run }}
-          WOFF2_PATCH: ${{ inputs.woff2_patch }}
+          ANDROID_ONLY: ${{ inputs.android_only }}
         run: python .github/scripts/plan.py >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.restored != '0'
         uses: actions/upload-artifact@v7
@@ -138,6 +140,14 @@ jobs:
           sudo apt-get install -y ninja-build zstd zlib1g-dev pkg-config libegl-dev libgles-dev libfontconfig-dev libfreetype-dev
       - if: matrix.os == 'wasm'
         uses: ./tools/.github/actions/install-emscripten
+      - if: matrix.os == 'android'
+        name: Select the Android NDK for ARM64 API 30
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ANDROID_NDK_VERSION"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - name: Build and package the selected native component
         shell: bash
         run: |
@@ -148,7 +158,12 @@ jobs:
         run: |
           mkdir tmp/check
           tar -xJf "dist/$COMPONENT-$TARGET.tar.xz" -C tmp/check
-          flags=(-std=c++20 -DSK_RELEASE -DSK_GANESH -fno-rtti -Itmp/check/include/skia scripts/tests/smoke.cpp tmp/check/libscoop_skia.a)
+          flags=(-std=c++20 -DSK_RELEASE -DSK_GANESH -fno-rtti -Itmp/check/include/skia scripts/tests/smoke.cpp)
+          if [[ "$TARGET" == aarch64-linux-android ]]; then
+            flags+=(-Wl,--whole-archive tmp/check/libscoop_skia.a -Wl,--no-whole-archive)
+          else
+            flags+=(tmp/check/libscoop_skia.a)
+          fi
           if [[ "$TARGET" == *-ohos || "$TARGET" == wasm* ]]; then
             if [[ "$TARGET" == *-ohos ]]; then
               sdk=$(scoopup show | sed -n 's/^Root: //p')
@@ -161,6 +176,13 @@ jobs:
             flags+=(-DSCOOP_TEST_BROTLI tmp/compression/libbrotlidec.a tmp/compression/libbrotlicommon.a)
           fi
           case "$TARGET" in
+            aarch64-linux-android)
+              bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+              python .github/scripts/check_woff2.py "$TARGET" tmp/check/libscoop_skia.a \
+                tmp/compression "$bin/llvm-ar" "$bin/llvm-nm"
+              "$bin/clang++" --target=aarch64-linux-android30 -static-libstdc++ \
+                -Wl,--no-undefined "${flags[@]}" -landroid -llog -lEGL -lGLESv2 -lz -lm -ldl -o tmp/smoke
+              file tmp/smoke | grep -i aarch64 ;;
             *-linux-ohos)
               native="$sdk/lib/$TARGET/native"
               builtins=("$native"/llvm/lib/clang/*/lib/aarch64-linux-ohos/libclang_rt.builtins.a)

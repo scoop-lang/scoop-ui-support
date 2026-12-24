@@ -47,8 +47,17 @@ class ReleaseTests(unittest.TestCase):
             else:
                 self.assertIn(row, normal)
                 self.assertFalse(row["runner"].startswith(("macos", "xcode")))
-        ohos = next(r for r in normal if r["os"] == "hmos")
-        self.assertEqual(ohos["runner"], "ubuntu-26.04")
+        for platform in ("hmos", "android"):
+            cross = next(r for r in normal if r["os"] == platform)
+            self.assertEqual(cross["runner"], "ubuntu-26.04")
+
+    def test_android_extends_the_existing_skia_release(self):
+        lock = release.ROOT / "vendor/skia-v0.1.1.sha256"
+        previous = {line.split()[1] for line in lock.read_text().splitlines()}
+        current = {
+            release.archive_name(row["component"], row["target"]) for row in release.matrix()
+        }
+        self.assertEqual(current, previous | {"skia-aarch64-linux-android.tar.xz"})
 
     def test_locked_sources(self):
         required = [

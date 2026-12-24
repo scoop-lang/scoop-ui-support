@@ -1,0 +1,9 @@
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -946,3 +946,6 @@
+   if (is_android) {
+     sources += skia_shared_android_sources
++    if (!skia_use_vulkan || !skia_use_vma) {
++      sources -= [ "//src/gpu/android/AndroidVulkanMemoryAllocator.cpp" ]
++    }
+   }
