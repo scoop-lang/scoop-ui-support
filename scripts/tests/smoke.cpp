@@ -13,8 +13,20 @@
 #include "include/encode/SkPngEncoder.h"
 #include "include/encode/SkWebpEncoder.h"
 #include "third_party/externals/harfbuzz/src/hb.h"
-#if defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
 #include "include/ports/SkFontScanner_FreeType.h"
+#endif
+#if defined(__ANDROID__)
+#include <EGL/egl.h>
+
+#include "include/core/SkFontMgr.h"
+#include "include/core/SkSurface.h"
+#include "include/gpu/ganesh/GrDirectContext.h"
+#include "include/gpu/ganesh/SkSurfaceGanesh.h"
+#include "include/gpu/ganesh/gl/GrGLDirectContext.h"
+#include "include/ports/SkFontMgr_android.h"
+#include "include/ports/SkFontMgr_android_ndk.h"
+#include "modules/skunicode/include/SkUnicode_icu.h"
 #endif
 #include <cstdint>
 #include <cstdio>
@@ -24,6 +36,41 @@
 #ifdef SCOOP_TEST_BROTLI
 // Pull the public decoder into the same binary as Skia's private copy.
 extern "C" uint32_t BrotliDecoderVersion();
+#endif
+
+#if defined(__ANDROID__)
+static bool androidGles() {
+    EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (!eglInitialize(display, nullptr, nullptr)) return false;
+    const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE,
+                            EGL_PBUFFER_BIT, EGL_NONE};
+    const EGLint size[] = {EGL_WIDTH, 8, EGL_HEIGHT, 8, EGL_NONE};
+    const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+    EGLConfig config;
+    EGLint count;
+    bool ok = false;
+    if (eglChooseConfig(display, attrs, &config, 1, &count) && count > 0) {
+        auto buffer = eglCreatePbufferSurface(display, config, size);
+        auto gl = eglCreateContext(display, config, EGL_NO_CONTEXT, version);
+        if (gl && buffer && eglMakeCurrent(display, buffer, buffer, gl)) {
+            auto context = GrDirectContexts::MakeGL();
+            SkBitmap pixels;
+            pixels.allocN32Pixels(8, 8);
+            auto surface = context ? SkSurfaces::RenderTarget(context.get(), skgpu::Budgeted::kNo,
+                                                              pixels.info())
+                                   : nullptr;
+            if (surface) {
+                surface->getCanvas()->clear(SK_ColorGREEN);
+                ok = surface->readPixels(pixels, 0, 0) && pixels.getColor(4, 4) == SK_ColorGREEN;
+            }
+        }
+        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+        if (gl) eglDestroyContext(display, gl);
+        if (buffer) eglDestroySurface(display, buffer);
+    }
+    eglTerminate(display);
+    return ok;
+}
 #endif
 
 static bool roundTrip(const SkBitmap& src, sk_sp<SkData> data, bool lossless) {
@@ -58,7 +105,7 @@ int main() {
     auto bytes = dst.detachAsData();
     std::string_view pdf(static_cast<const char*>(bytes->data()), bytes->size());
     if (pdf.find("/DCTDecode") == std::string_view::npos) return 4;
-#if defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) || defined(SCOOP_TEST_BROTLI)
     static constexpr unsigned char font[] = {
 #include "triangle.inc"
     };
@@ -69,6 +116,15 @@ int main() {
 #endif
 #ifdef SCOOP_TEST_BROTLI
     if (BrotliDecoderVersion() == 0) return 6;
+#endif
+#if defined(__ANDROID__)
+    auto fonts = SkFontMgr_New_AndroidNDK(false, SkFontScanner_Make_FreeType());
+    if (!fonts) fonts = SkFontMgr_New_Android(nullptr, SkFontScanner_Make_FreeType());
+    if (!fonts || !fonts->countFamilies()) return 7;
+    if (!SkUnicodes::ICU::Make()) return 8;
+    std::printf("Android fonts: %d families, ICU passed\n", fonts->countFamilies());
+    if (!androidGles()) return 9;
+    std::puts("Android GLES readback passed");
 #endif
     std::printf("HarfBuzz %s, PNG/JPEG/WebP and PDF passed\n", hb_version_string());
 }

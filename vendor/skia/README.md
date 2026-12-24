@@ -17,9 +17,11 @@
 | Brotli | [google/brotli](https://github.com/google/brotli/tree/6d03dfbedda1615c4cba1211f8d81735575209c8)，自带 FreeType 的 WOFF2 解码 |
 | Wuffs | [google/wuffs-mirror-release-c](https://github.com/google/wuffs-mirror-release-c/tree/e3f919ccfe3ef542cfc983a82146070258fb57f8)，用于 GIF |
 | zlib（Windows、Wasm） | [Chromium zlib](https://chromium.googlesource.com/chromium/src/third_party/zlib/+/646b7f569718921d7d4b5b8e22572ff6c76f2596) |
-| FreeType（HMOS、Wasm） | [freetype/freetype](https://github.com/freetype/freetype/tree/264b5fbf5b912b39f98d038bf75d39be0a73f21b)，同一 Skia DEPS 固定版本 |
+| FreeType（Android、HMOS、Wasm） | [freetype/freetype](https://github.com/freetype/freetype/tree/264b5fbf5b912b39f98d038bf75d39be0a73f21b)，同一 Skia DEPS 固定版本 |
 
 原始 12 份依赖沿用经 xz 重压缩的上游 tar 内容，见[源码镜像](https://github.com/scoop-lang/scoop-ui-support/releases/tag/sources-skia-f326a1e25fc7)。新增依赖使用上游 gzip 归档。所有输入按 [SHA256SUMS](SHA256SUMS) 校验；源码、许可及版权声明均保留。常用许可另置于本目录，随既有发行许可收集流程发布。Darwin 使用所选 macOS SDK 的系统 zlib，不额外编入另一份 zlib。
+
+Android ARM64 使用 NDK r30 内的 Clang、系统 zlib 和 [cpu-features](LICENSE-android-cpufeatures)。启用 Android NDK 字体枚举、fonts.xml 读取、FreeType、WOFF2、ICU 和 Ganesh GLES／EGL。关闭 Skia 的 NDK 图像替代实现，保留与其他平台相同的静态编解码入口。上游 Android 共享源码列表无条件含 Vulkan 分配器，[GLES 补丁](patches/android-gles.patch)在未编译 VMA 时移除该对象，使完整静态库也可直接链接。
 
 iOS 设备和模拟器分别使用 `iphoneos`、`iphonesimulator` SDK。两者的归档均为 arm64 单架构，`patches/ios-arm64.patch` 从上游 iOS arm64 选择中移除额外的 arm64e 切片。两个目标各自链接 SDK 的 zlib、Metal 和 CoreText。
 

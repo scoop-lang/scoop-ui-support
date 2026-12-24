@@ -27,7 +27,10 @@ def compression(target, directory):
     if hashlib.sha256(archive.read_bytes()).hexdigest() != CHECKSUMS[target]:
         raise ValueError(f"Invalid compression package for {target}")
     subprocess.run(["tar", "-xf", archive, "-C", directory, "--strip-components=3"], check=True)
-    return list(directory.glob("*.a"))
+    libraries = list(directory.glob("*.a"))
+    if not libraries:
+        raise ValueError(f"No native compression libraries for {target}")
+    return libraries
 
 
 def symbols(nm, archive):
@@ -48,7 +51,7 @@ def check(archive, dependencies, ar, nm):
     if not members or len(members) != len(set(members)):
         raise ValueError("Empty Skia archive or duplicate object members")
     public = {name for lib in dependencies for _, name, kind in symbols(nm, lib) if kind in STRONG}
-    if "BrotliDecoderCreateInstance" not in public:
+    if dependencies and "BrotliDecoderCreateInstance" not in public:
         raise ValueError("Missing scoop.compression Brotli decoder")
     defined, required, freetype = Counter(), set(), set()
     for member, name, kind in symbols(nm, archive):
@@ -71,11 +74,15 @@ def check(archive, dependencies, ar, nm):
         raise ValueError(f"Unresolved private references: {sorted(missing)}")
     if PREFIX + "BrotliDecoderDecompress" not in freetype:
         raise ValueError("Missing private FreeType WOFF2 decoder reference")
-    print(
-        f"Verified {len(members)} unique objects against {len(dependencies)} compression archives"
-    )
+    print(f"Verified {len(members)} unique objects with {len(dependencies)} compression archives")
 
 
 if __name__ == "__main__":
     target, library, directory, ar, nm = sys.argv[1:]
-    check(Path(library), compression(target, Path(directory)), ar, nm)
+    # Android predates the first registry release for this ABI. Accept the
+    # local .a files when available, and always check the private symbols.
+    if target == "aarch64-linux-android":
+        deps = list(Path(directory).glob("*.a"))
+    else:
+        deps = compression(target, Path(directory))
+    check(Path(library), deps, ar, nm)

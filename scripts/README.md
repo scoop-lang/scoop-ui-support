@@ -22,8 +22,32 @@ python3 scripts/build_skia.py --target "$target" --build-dir "target/skia/$targe
 | Linux GNU | 支持 x86-64 和 AArch64。使用配套的 Clang 和 llvm-ar，可传入 `--cc /usr/lib/llvm-22/bin/clang`。 |
 | macOS 和 iOS | 在安装 Xcode 的 macOS 主机上运行。`--target` 区分架构、真机和模拟器，`--sdk` 可覆盖默认 SDK。部署版本由 `MACOSX_DEPLOYMENT_TARGET` 和 `IPHONEOS_DEPLOYMENT_TARGET` 指定，默认分别为 15.0 和 17.0。 |
 | Windows | Microsoft UCRT 目标在配置好 MSVC 和 Windows SDK 的 x64 环境中使用 clang-cl。两个 LLVM-MinGW 目标用 `--cc` 指定对应 CRT 的 clang。 |
+| Android | 使用 `--target aarch64-linux-android`，指定 `--ndk` 或设置 `ANDROID_NDK_HOME`。固定 API 30，使用 NDK r30 的 Clang 和 llvm-ar。 |
 | HarmonyOS | 使用 `--target aarch64-unknown-linux-ohos`，通过 `--cc` 和 `--native-sysroot` 指定配套的 Scoop LLVM 与 OHOS sysroot。独立的 [HarmonyOS 实验脚本](https://github.com/scoop-lang/scoop-ui/blob/main/spikes/harmonyos/ui/build_skia.py) 接受原有的 `--sdk-root` 参数。 |
 | Wasm GC | 激活 Emscripten SDK 后使用 `--target wasm32-unknown-wasmgc`。默认支持 WebGL 2，添加 `--webgpu` 可同时构建 Graphite 和 Dawn 的 WebGPU 支持，需要 Emscripten 的 emdawnwebgpu 端口。 |
+
+## Android ARM64
+
+[NDK r30](https://developer.android.com/ndk/downloads) 的版本号为 `30.0.16248370`。macOS 使用 NDK 目录下的 `toolchains/llvm/prebuilt/darwin-x86_64`，Linux x64 主机改用 `linux-x86_64`。以下命令假设已连接一台 API 30 及以上的 ARM64 设备或模拟器。
+
+```sh
+target=aarch64-linux-android
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/darwin-x86_64/bin"
+prefix="target/skia/$target/prefix"
+python3 scripts/build_skia.py --target "$target" --build-dir "target/skia/$target"
+python3 scripts/release.py pack --target "$target" --prefix "$prefix"
+"$bin/clang++" --target=aarch64-linux-android30 -std=c++20 -DSK_RELEASE -DSK_GANESH \
+  -static-libstdc++ -fno-rtti -I"$prefix/include/skia" scripts/tests/smoke.cpp \
+  -Wl,--whole-archive "$prefix/libscoop_skia.a" -Wl,--no-whole-archive \
+  -landroid -llog -lEGL -lGLESv2 -lz -lm -ldl -o "target/skia/$target/smoke"
+adb push "target/skia/$target/smoke" /data/local/tmp/scoop-skia-smoke
+adb shell /data/local/tmp/scoop-skia-smoke
+```
+
+[原生测试](tests/smoke.cpp)覆盖 Android 字体枚举、FreeType 的 WOFF2 解码、ICU、HarfBuzz、PNG／JPEG／WebP 往返、SkPDF 输出，以及在 EGL 离屏表面上通过 Ganesh GLES 绘制后读回像素。CI 从压缩包取出 SDK 交叉链接这一程序，另检查私有 Brotli 引用与归档重复定义。若已有本地 `scoop.compression` 的 Android 静态库目录，可运行 `python3 .github/scripts/check_woff2.py "$target" "$prefix/libscoop_skia.a" "$compression" "$bin/llvm-ar" "$bin/llvm-nm"` 比对两组库。设备测试需要可用的 GLES 上下文。
+
+在 main 上运行 `gh workflow run release.yml --ref main -f version=v0.1.2 -f android_only=true` 时，工作流使用 x86_64 Linux 为 Android 构建，在[锁定的 v0.1.1 摘要](../vendor/skia-v0.1.1.sha256)下复用其余十二份 SDK，汇总校验十三份归档。此模式和本次 PR 的增量验证只适用于该批原生输入。修改其他平台或共享依赖后使用完整矩阵。
 
 ## Wasm WebGPU
 
@@ -41,10 +65,6 @@ python3 scripts/build_skia.py --target "$target" --webgpu --build-dir "target/sk
 在仓库根运行 `python3 -m unittest discover -s scripts/tests` 可检查各目标的配置和命令行参数。测试无需安装各平台 SDK。
 
 [WOFF2 检查](../.github/scripts/check_woff2.py) 在鸿蒙和两个 Wasm 构建中比对真实的 `scoop.compression 0.1.4`。它先核对注册表原生包的 SHA-256，再检查归档对象和强符号是否唯一，检查 FreeType 对私有 Brotli 的引用是否可解析。示例同时链接公开解码器及 Skia 的私有版本。Wasm 在 Node 中实际解码 WOFF2，鸿蒙执行禁止未解析符号的交叉链接。
-
-Skia v0.1.1 可在主线执行 `gh workflow run release.yml --ref main -f version=v0.1.1 -f woff2_patch=true`。此模式只编译三个包含 WOFF2 的 SDK，其余九份按锁定摘要复用 v0.1.0 的归档。构建脚本、Skia 输入和工具版本均纳入 [发布计划](../.github/scripts/plan.py) 的摘要，变化后会拒绝此模式。普通手动构建和新版本仍可运行完整矩阵。
-
-若同一套 WOFF2 输入已经在主线通过完整校验，可同时加 `-f reuse_run=<run-id>`。此时只接受本仓库主线成功的手动构建，逐项检查原作业、原始校验清单和全部 12 个文件。工作流修复 PR 也可读取其基准提交的已验证产物。原生构建输入变化后不复用。
 
 ## PDFium
 

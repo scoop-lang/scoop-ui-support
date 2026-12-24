@@ -93,6 +93,24 @@ class SkiaRecipeTests(unittest.TestCase):
         self.assertFalse(options["skia_use_system_freetype2"])
 
     @patch("shutil.which", side_effect=str)
+    @patch("platform.system", return_value="Linux")
+    def test_android_uses_ndk_api_30_and_bundled_codecs(self, *_):
+        target = TARGETS["aarch64-linux-android"]
+        options, tools = build_skia.android_configuration(Path("ndk"), target)
+        self.assertEqual(options["target_os"], "android")
+        self.assertEqual(options["target_cpu"], "arm64")
+        self.assertEqual(options["ndk"], "ndk")
+        self.assertEqual(options["ndk_api"], 30)
+        self.assertEqual(
+            Path(tools[-1]), Path("ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar")
+        )
+        self.assertTrue(options["skia_use_gl"])
+        self.assertTrue(options["skia_use_egl"])
+        self.assertTrue(options["skia_use_freetype_woff2"])
+        self.assertFalse(options["skia_use_system_freetype2"])
+        self.assertFalse(options["skia_use_ndk_images"])
+
+    @patch("shutil.which", side_effect=str)
     def test_wasm_webgpu_is_optional(self, *_):
         for webgpu in (True, False):
             args = Namespace(cc="emcc", cxx=None, webgpu=webgpu)

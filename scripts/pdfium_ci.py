@@ -14,7 +14,9 @@ def plan():
     # One source download on Linux. Every builder independently verifies the
     # locked tree digests, even when using a restored artifact.
     pdfium.prepare(pdfium.CACHE, pdfium.WORK, offline=False)
-    rows = [r for r in matrix(apple=False) if r["component"] == "skia"]
+    rows = [
+        r for r in matrix(apple=False) if r["component"] == "skia" and r["target"] in pdfium.TARGETS
+    ]
     print("matrix=" + json.dumps({"include": rows}))
 
 

@@ -9,7 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pdfium_sources import VENDOR
-from skia_support import TARGETS
+from skia_support import TARGETS as SKIA_TARGETS
+
+# The separately released PDFium reader has no Android CMake toolchain yet.
+TARGETS = {name: spec for name, spec in SKIA_TARGETS.items() if spec.os != "android"}
 
 
 def library_name(target):

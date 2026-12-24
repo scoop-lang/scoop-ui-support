@@ -162,9 +162,12 @@ def prepare(args):
     windows = target.os == "windows"
     linux = target.os == "linux"
     hmos = target.os == "hmos"
+    android = target.os == "android"
     wasm = target.os == "wasm"
+    bundled_freetype = hmos or android or wasm
     apple = target.os in ("darwin", "ios")
     platform_patch = {
+        "android": "android-gles.patch",
         "darwin": "macos-deployment.patch",
         "ios": "ios-arm64.patch",
         "windows": "windows-toolchain.patch",
@@ -206,11 +209,11 @@ def prepare(args):
         packages = (*packages, ZLIB_PACKAGE)
     if wasm:
         libraries = (*libraries, "zlib", "wuffs")
-    if hmos or wasm:
+    if bundled_freetype:
         patches.append(vendor / "patches/brotli-private.patch")
         packages = (*packages, FREETYPE_PACKAGE, BROTLI_PACKAGE)
         libraries = (*libraries, "freetype2", "brotli")
-    headers_to_stage = (*HEADERS, ICU_HEADERS) if hmos or wasm else HEADERS
+    headers_to_stage = (*HEADERS, ICU_HEADERS) if bundled_freetype else HEADERS
     if linux:
         packages = (*packages, (VMA, VMA, "third_party/externals/vulkanmemoryallocator"))
         headers_to_stage = (
@@ -258,6 +261,8 @@ def prepare(args):
         inputs["environment"]["IPHONEOS_DEPLOYMENT_TARGET"] = os.environ.get(
             "IPHONEOS_DEPLOYMENT_TARGET"
         )
+    if android:
+        inputs["ndk"] = metadata(args.ndk / "source.properties")
     record = args.build_dir / "inputs.json"
     outputs = [
         args.prefix / LIBRARY,
@@ -277,6 +282,8 @@ def prepare(args):
         platform_options, platform_tools = build_skia_windows.configuration(args, target)
     elif hmos:
         platform_options, platform_tools = build_skia_hmos.configuration(args, target)
+    elif android:
+        platform_options, platform_tools = android_configuration(args.ndk, target)
     elif linux:
         platform_options, platform_tools = linux_configuration(args, target)
     else:
@@ -322,7 +329,7 @@ def prepare(args):
         build_skia_windows.combine(
             target, objects, staged, (*libraries, *build_skia_windows.ARCHIVES), platform_tools[-1]
         )
-    elif wasm or hmos:
+    elif bundled_freetype:
         # The bundled font stack shares objects with complete archives. Ask Ninja for
         # their transitive object inputs and archive each path exactly once.
         paths = subprocess.check_output(
@@ -434,6 +441,30 @@ def wasm_configuration(args):
     }, [cc, cxx, ar]
 
 
+def android_configuration(ndk, target):
+    host = {"Darwin": "darwin", "Linux": "linux", "Windows": "windows"}[platform.system()]
+    tools = ndk / "toolchains/llvm/prebuilt" / (host + "-x86_64") / "bin"
+    paths = [shutil.which(str(tools / tool)) for tool in ("clang", "clang++", "llvm-ar")]
+    if not all(paths):
+        raise ValueError(f"Android Skia requires NDK Clang, clang++ and llvm-ar in {tools}")
+    return {
+        "target_os": "android",
+        "target_cpu": target.gn_cpu,
+        "ndk": ndk.as_posix(),
+        "ndk_api": 30,
+        "skia_use_metal": False,
+        "skia_use_gl": True,
+        "skia_use_egl": True,
+        "skia_gl_standard": "gles",
+        "skia_use_freetype": True,
+        "skia_use_system_freetype2": False,
+        "skia_use_freetype_woff2": True,
+        # Keep the same native encoders and decoders as the desktop SDKs.
+        "skia_use_ndk_images": False,
+        "extra_cflags": [target.cpu_flag, "-fPIC"],
+    }, paths
+
+
 def linux_configuration(args, target):
     cc = shutil.which(args.cc or "clang")
     cxx = shutil.which(args.cxx or (str(Path(cc).with_name("clang++")) if cc else "clang++"))
@@ -528,6 +559,7 @@ def main():
     parser.add_argument("--cxx")
     parser.add_argument("--sdk", help="override the Apple SDK selected by the target")
     parser.add_argument("--native-sysroot", type=Path, help="OHOS native SDK sysroot")
+    parser.add_argument("--ndk", type=Path, help="Android NDK root (default: ANDROID_NDK_HOME)")
     parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 1, 6))
     args = parser.parse_args()
     target = TARGETS[args.target]
@@ -535,7 +567,16 @@ def main():
     args.prefix = (args.prefix or args.build_dir / "prefix").resolve()
     if args.webgpu and target.os != "wasm":
         parser.error("--webgpu requires the Wasm GC target")
-    if target.os == "wasm":
+    if args.ndk and target.os != "android":
+        parser.error("--ndk requires the Android target")
+    if target.os == "android":
+        if args.cc or args.cxx or args.native_sysroot or args.sdk:
+            parser.error("the Android toolchain uses the compiler and sysroot from --ndk")
+        ndk = args.ndk or os.environ.get("ANDROID_NDK_HOME")
+        if not ndk or not (Path(ndk) / "source.properties").is_file():
+            parser.error("set --ndk or ANDROID_NDK_HOME to an Android NDK directory")
+        args.ndk = Path(ndk).resolve()
+    elif target.os == "wasm":
         if args.native_sysroot or args.sdk:
             parser.error("the Wasm toolchain uses the Emscripten sysroot")
     elif target.os == "hmos":
