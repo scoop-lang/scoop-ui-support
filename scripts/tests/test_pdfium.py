@@ -14,10 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pdfium
 import pdfium_objects
 import pdfium_sources
+import pdfium_symbols
 from release import matrix
-
-sys.path.insert(0, str(pdfium_sources.VENDOR))
-import private_symbols
 
 
 def archive_member(name, data):
@@ -98,4 +96,34 @@ class PdfiumTests(unittest.TestCase):
 
     def test_symbol_probe_does_not_touch_compiler_runtime_or_weak_symbols(self):
         symbols = "_FT_Init_FreeType T 10 12\n___chkstk T 0 1\n_weak W 0 1\n_malloc U 0 0"
-        self.assertEqual(list(private_symbols.names(symbols, apple=True)), ["FT_Init_FreeType"])
+        with patch("pdfium_symbols.subprocess.run") as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = symbols
+            names = pdfium_symbols.definitions("nm", "probe.a")
+            self.assertEqual(list(pdfium_symbols.names(names, apple=True)), ["FT_Init_FreeType"])
+
+    def test_coff_comdat_selection_controls_native_providers(self):
+        # Both names appear as T in llvm-nm. NODUPLICATES (1) must remain
+        # visible to the compatibility check; ANY (2) can be coalesced.
+        symbol = struct.Struct("<8sIhHBB")
+        table = bytearray()
+        for section, name in enumerate((b"deflate", b"snprintf"), start=1):
+            table.extend(symbol.pack(b".text", 0, section, 0, 3, 1))
+            table.extend(struct.pack("<14xB3x", section))
+            table.extend(symbol.pack(name, 0, section, 32, 2, 0))
+        header = struct.pack("<HHIIIHH", 0x8664, 2, 0, 100, 6, 0, 0)
+        archive = b"!<arch>\n" + archive_member("probe.obj", header + bytes(80) + table)
+        self.assertEqual(list(pdfium_objects.coff_definitions(archive)), ["deflate"])
+
+    def test_conflicting_definitions_fail_before_checksum_publication(self):
+        target = "x86_64-unknown-linux-gnu"
+        path = self.cache / f"skia-{target}.tar.xz"
+        with tarfile.open(path, "w:xz") as sdk:
+            entry = tarfile.TarInfo("libscoop_skia.a")
+            entry.size = 4
+            sdk.addfile(entry, io.BytesIO(b"skia"))
+        with (
+            patch("pdfium.definitions", return_value=["Cr_z_deflate"]),
+            self.assertRaisesRegex(ValueError, "Cr_z_deflate"),
+        ):
+            pdfium.check_providers(target, b"pdfium", self.cache)

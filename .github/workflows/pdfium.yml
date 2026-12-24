@@ -26,6 +26,10 @@ on:
         description: Build all four Apple SDKs in one ARM64 job
         type: boolean
         default: false
+      reuse_run:
+        description: Use a verified main push for this commit and the reviewed Apple v0.3.0 SDKs
+        type: string
+        required: false
       version:
         type: string
         description: Optional new vMAJOR.MINOR.PATCH release on main for PDFium only
@@ -33,6 +37,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: pdfium-${{ github.ref }}
@@ -44,6 +49,7 @@ env:
 
 jobs:
   prepare:
+    if: "!inputs.reuse_run"
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -68,6 +74,7 @@ jobs:
 
   build:
     needs: prepare
+    if: "!inputs.reuse_run"
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
@@ -135,7 +142,7 @@ jobs:
 
   apple:
     needs: prepare
-    if: github.event_name == 'workflow_dispatch' && (inputs.apple || inputs.version != '')
+    if: github.event_name == 'workflow_dispatch' && !inputs.reuse_run && (inputs.apple || inputs.version != '')
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -167,26 +174,60 @@ jobs:
   verify:
     needs: [build, apple]
     if: >-
-      !cancelled() && needs.build.result == 'success' &&
-      (needs.apple.result == 'success' || needs.apple.result == 'skipped')
+      !cancelled() && (inputs.reuse_run != '' ||
+      (needs.build.result == 'success' && (needs.apple.result == 'success' || needs.apple.result == 'skipped')))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - if: "!inputs.reuse_run"
+        uses: actions/download-artifact@v8
         with:
           pattern: pdfium-sdk-*
           path: dist/pdfium
           merge-multiple: true
-      - name: Validate every object, platform, manifest and SDK checksum
+      - name: Restore only a successful main build of this exact commit
+        if: inputs.reuse_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.reuse_run }}
+          REBUILD_APPLE: ${{ inputs.apple }}
+        run: |
+          [[ "$GITHUB_REF" == refs/heads/main && "$RUN" =~ ^[0-9]+$ && "$REBUILD_APPLE" != true ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" | jq -e '
+            .event == "push" and .conclusion == "success" and .head_branch == "main" and
+            .path == ".github/workflows/pdfium.yml" and .head_sha == env.GITHUB_SHA and
+            .head_repository.full_name == env.GITHUB_REPOSITORY'
+          gh run download "$RUN" --name pdfium-release --dir dist/pdfium
+          (cd dist/pdfium && sha256sum -c SHA256SUMS)
+      - name: Verify every SDK and reject ambiguous strong providers with released Skia
         env:
           APPLE: ${{ needs.apple.result }}
           VERSION: ${{ inputs.version }}
+          REUSE: ${{ inputs.reuse_run }}
         run: |
+          if ! command -v llvm-nm; then
+            sudo apt-get update
+            sudo apt-get install -y llvm
+          fi
+          fetch_sdks() {
+            local lock=$1 version=$2 dest=$3
+            mkdir -p "$dest"
+            while read -r digest asset; do
+              curl -fsSL --retry 4 -o "$dest/$asset" \
+                "https://github.com/scoop-lang/scoop-ui-support/releases/download/$version/$asset"
+              echo "$digest  $dest/$asset" | sha256sum -c -
+            done < "vendor/pdfium/$lock-$version.sha256"
+          }
           args=()
-          if [[ "$APPLE" == skipped && -z "$VERSION" ]]; then args+=(--skip-apple); fi
-          python3 scripts/pdfium.py check "${args[@]}"
+          if [[ -n "$REUSE" ]]; then
+            fetch_sdks apple v0.3.0 dist/pdfium
+          elif [[ "$APPLE" == skipped && -z "$VERSION" ]]; then
+            args+=(--skip-apple)
+          fi
+          fetch_sdks skia v0.1.0 downloads/skia
+          python3 scripts/pdfium.py check --skia downloads/skia "${args[@]}"
           (cd dist/pdfium && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
@@ -198,7 +239,9 @@ jobs:
 
   publish:
     needs: verify
-    if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && github.event_name == 'workflow_dispatch' &&
+      inputs.version != '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

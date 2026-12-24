@@ -95,3 +95,50 @@ def validate_library(data, target):
     ):
         if symbol not in data:
             raise ValueError(f"Missing SDK symbol: {symbol.decode()}")
+
+
+# COFF emits both ordinary functions and coalescible inline functions as T
+# in llvm-nm. Follow the section definition auxiliary record, as Scoop does
+# in compiler/linker/src/native_object/coff.rs. NODUPLICATES remains strong.
+def coff_definitions(data):
+    for obj in objects(data):
+        big = obj.startswith(b"\0\0\xff\xff")
+        if big:
+            sections, offset, count = struct.unpack_from("<III", obj, 44)
+            record = struct.Struct("<8sIiHBB")
+        else:
+            sections, _, offset, count = struct.unpack_from("<HIII", obj, 2)
+            record = struct.Struct("<8sIhHBB")
+        end = offset + count * record.size
+        if end > len(obj):
+            raise ValueError("Truncated COFF symbol table")
+        index = 0
+        mergeable, owners, definitions = set(), {}, []
+        while index < count:
+            pos = offset + index * record.size
+            name, value, section, kind, storage, aux = record.unpack_from(obj, pos)
+            index += 1 + aux
+            if index > count or section > sections:
+                raise ValueError("Invalid COFF symbol or section")
+            if storage == 3 and section > 0 and not value and not kind and aux == 1:
+                # IMAGE_SYM_CLASS_STATIC, section definition.
+                low, selection, high = struct.unpack_from("<HBxH", obj, pos + record.size + 12)
+                if selection == 5:  # IMAGE_COMDAT_SELECT_ASSOCIATIVE
+                    owners[section] = low | (high << 16 if big else 0)
+                elif selection in (2, 3, 4, 6, 7):
+                    mergeable.add(section)
+            elif storage == 2 and section:  # IMAGE_SYM_CLASS_EXTERNAL, defined
+                definitions.append((section, name))
+        for section, name in definitions:
+            visited = set()
+            while section in owners:
+                if section in visited:
+                    raise ValueError("Circular COFF associative COMDAT")
+                visited.add(section)
+                section = owners[section]
+            if section in mergeable:
+                continue
+            if name.startswith(b"\0\0\0\0"):
+                start = end + int.from_bytes(name[4:], "little")
+                name = obj[start : obj.index(b"\0", start)]
+            yield name.rstrip(b"\0").decode("utf-8")

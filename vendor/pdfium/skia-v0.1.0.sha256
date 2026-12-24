@@ -1,0 +1,12 @@
+020b437b5bccd4a6801df3a68ab3914b6ad3ee94f013215f5f1306453795f2c9  skia-aarch64-apple-darwin.tar.xz
+2eb39d77a3cd147b5dc005b0c7b364f54c83b4bf81f13092716e68144fe89695  skia-aarch64-apple-ios-sim.tar.xz
+2e75b0496ab29648b5f0818294f6c1419e196f6821fe9bc077b157c1409b81eb  skia-aarch64-apple-ios.tar.xz
+b1ae0974efddc5d169fabcb324ade9dbe47e5fb10d4b843a7731714d8451907d  skia-aarch64-unknown-linux-gnu.tar.xz
+104890fea1d75ea561f9684a96429e9a31e788c7a3bb24db46585f99f25eeec2  skia-aarch64-unknown-linux-ohos.tar.xz
+0143a9081903ad0ed92c5b160f8163457aecbdedbf80388e05ac5a4abf3c0206  skia-wasm32-unknown-wasmgc.tar.xz
+adb402a51ea36a90417bcfa8f6926200e8a85a845353c388926a470b5698194d  skia-webgpu-wasm32-unknown-wasmgc.tar.xz
+e7822de3b4bdd4f43caee18ed1ce2ddfd23b58039f68865096107426084bc76b  skia-x86_64-apple-darwin.tar.xz
+37332c9abd19a75d65a4a40f9417b41ce4d9b8cf0c8306343b44b185430c5019  skia-x86_64-pc-windows-msvc-ucrt.tar.xz
+3e8323a4261296ff78687ecbb91ffdfcbdea8e7d3ce696d0516a78c7aa68c9b7  skia-x86_64-unknown-linux-gnu.tar.xz
+6f22c780526fb3589800ec35f0f3f5fa2b5a1e69e6e2df41b528c45e15bc48d1  skia-x86_64-w64-windows-llvm-mingw-msvcrt.tar.xz
+95e5d64a2f9c00257804af8fb110cb5047810ea658fad2136ebaf8fedd22b6ba  skia-x86_64-w64-windows-llvm-mingw-ucrt.tar.xz

@@ -12,7 +12,8 @@ from pathlib import Path
 import pdfium_build
 from pdfium_objects import validate_library
 from pdfium_sources import LOCK, VENDOR, lock, prepare, safe_name
-from release import ROOT, archive_name
+from pdfium_symbols import definitions
+from release import ROOT, archive_name, matrix
 from skia_support import TARGETS, build_lock
 
 VERSION = "162.0.8230.0"
@@ -170,7 +171,35 @@ def package(target, source, library, output):
     return result
 
 
-def checksums(output, skip_apple=False):
+def check_providers(target, library, skia):
+    """An archive member must not have two strong native providers in Scoop."""
+    windows = TARGETS[target].os == "windows"
+
+    def providers(path, data):
+        path.write_bytes(data)
+        defined = set(definitions("llvm-nm", path, windows=windows, no_weak=True))
+        if not defined:
+            raise ValueError(f"No native definitions in {path.name} for {target}")
+        return defined
+
+    with tempfile.TemporaryDirectory() as temp:
+        pdfium = providers(Path(temp) / "pdfium.a", library)
+        for row in matrix():
+            if row["target"] != target:
+                continue
+            name = archive_name(row["component"], target)
+            with tarfile.open(skia / name, "r:xz") as archive:
+                graphics = archive.extractfile("libscoop_skia.a").read()
+            common = pdfium & providers(Path(temp) / "skia.a", graphics)
+            if common:
+                raise ValueError(
+                    f"{len(common)} ambiguous native providers with {name}: "
+                    + ", ".join(sorted(common)[:10])
+                )
+            print(f"Verified native providers: {name}", flush=True)
+
+
+def checksums(output, skip_apple=False, skia=None):
     expected = {
         archive_name("pdfium", name): name
         for name, target in TARGETS.items()
@@ -181,7 +210,9 @@ def checksums(output, skip_apple=False):
     lines = []
     for name, target in sorted(expected.items()):
         archive = output / name
-        read_package(target, archive)
+        files = read_package(target, archive)
+        if skia:
+            check_providers(target, files[identity(target)["library"]], skia)
         with archive.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         lines.append(f"{digest}  {name}\n")
@@ -200,9 +231,10 @@ def main():
     pack.add_argument("--smoke", action="store_true")
     check = sub.add_parser("check")
     check.add_argument("--skip-apple", action="store_true")
+    check.add_argument("--skia", type=Path, help="Check for strong conflicts with these Skia SDKs")
     args = parser.parse_args()
     if args.command == "check":
-        checksums(OUTPUT, args.skip_apple)
+        checksums(OUTPUT, args.skip_apple, args.skia)
         return
     WORK.mkdir(parents=True, exist_ok=True)
     with build_lock(WORK / "prepare.lock"):

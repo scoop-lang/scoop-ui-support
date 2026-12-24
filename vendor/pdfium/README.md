@@ -8,7 +8,9 @@
 
 [CMake](CMakeLists.txt) 按上游生产目标编译解析、编辑、渲染、文字、批注、表单及保存模块。以 AGG 和 FreeType 绘制，包含 ICU 双向文字、HarfBuzz 字体子集、JPEG、OpenJPEG、Brotli、zlib 和 Little CMS。关闭 V8、XFA 和 PDFium 的 Skia 后端。PDF 写入端可以继续使用独立的 Skia SDK。
 
-同一进程内两份 HarfBuzz 的功能集不同。[私有编译单元](hb.cc) 把 PDFium 的子集化实现及其 C++ 模板放入独立命名空间。[符号清单工具](private_symbols.py) 只读取同一工具链为 FreeType 和 Brotli 编译的 C 定义，生成私有汇编标签。ICU 使用库后缀，JPEG 和 zlib 沿用 Chromium 的名称映射。最终归档直接包含目标对象，保留 PDFium、Scoop 扩展及 C++ 运行库各自的 ABI。
+同一进程内两份 HarfBuzz 的功能集不同。[私有编译单元](hb.cc) 把 PDFium 的子集化实现及其 C++ 模板放入独立命名空间。[符号清单工具](../../scripts/pdfium_symbols.py) 读取同一工具链为 FreeType、Brotli、zlib、三个采样精度的 JPEG、OpenJPEG 和 Little CMS 生成的定义。编译这些库与 PDFium 的调用方时强制包含同一份私有名称表。Chromium 自带的 `Cr_z_` 等前缀在 Skia 内也存在，必须继续隔离。ICU 使用库后缀，并在 C++ 名字修饰前隔离没有进入上游改名表的全局类型及平台函数。最终归档直接包含目标对象，保留 PDFium、Scoop 扩展及 C++ 运行库各自的 ABI。
+
+发布前将每个目标和[锁定的 Skia SDK](skia-v0.1.0.sha256) 做强符号交集检查，Wasm 同时检查默认版及 WebGPU 版。Mach-O、ELF 和 Wasm 排除弱定义。Windows 下 `llvm-nm` 会把可合并的内联函数也显示为 `T`，因此按 [COFF 节辅助记录](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format#comdat-sections-object-only) 判定可合并性，`NODUPLICATES` 仍按强定义检查。
 
 ## 包内容
 

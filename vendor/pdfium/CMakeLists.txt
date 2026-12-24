@@ -57,21 +57,61 @@ add_compile_definitions(
   FT_CONFIG_MODULES_H="freetype-custom-config/ftmodule.h"
   FT_CONFIG_OPTIONS_H="freetype-custom-config/ftoption.h"
   U_STATIC_IMPLEMENTATION U_LIB_SUFFIX_C_NAME=_scoop_pdfium
-  USE_LIBJPEG_TURBO=1 MANGLE_JPEG_NAMES jpeg_natural_order=scoop_pdfium_jpeg_natural_order)
+  USE_LIBJPEG_TURBO=1 MANGLE_JPEG_NAMES)
 
-# Probe C symbols using the real target toolchain. The probe is never shipped.
+# Chromium's own zlib and JPEG prefixes are shared with other Chromium builds.
+# Compile each codec twice with identical options. The first pass is only a
+# symbol probe, never an input to the installed archive.
 file(GLOB brotli_src "${br}/common/*.c" "${br}/dec/*.c")
-add_library(probe STATIC ${PDF_FX_FREETYPE} ${brotli_src})
-add_library(font_codecs OBJECT ${PDF_FX_FREETYPE} ${brotli_src})
-foreach(target probe font_codecs)
-  target_compile_definitions(${target} PRIVATE FT2_BUILD_LIBRARY)
-  target_include_directories(${target} PRIVATE "${br}")
-endforeach()
+set(zlib_src adler32.c compress.c cpu_features.c crc32.c deflate.c inffast.c inflate.c
+             inftrees.c trees.c uncompr.c zutil.c)
+list(TRANSFORM zlib_src PREPEND "${third}/zlib/")
 set(private_names "${CMAKE_CURRENT_BINARY_DIR}/private_names.h")
+
+function(use_private_names target)
+  target_sources(${target} PRIVATE "${private_names}")
+  if(MSVC)
+    target_compile_options(${target} PRIVATE "/FI${private_names}")
+  else()
+    target_compile_options(${target} PRIVATE -include "${private_names}")
+  endif()
+endfunction()
+
+function(link_codecs archive)
+  set(font "${archive}_font")
+  set(zlib "${archive}_zlib")
+  set(image "${archive}_image")
+  add_library(${font} OBJECT ${PDF_FX_FREETYPE} ${brotli_src})
+  target_compile_definitions(${font} PRIVATE FT2_BUILD_LIBRARY)
+  target_include_directories(${font} PRIVATE "${br}")
+  add_library(${zlib} OBJECT ${zlib_src})
+  # Upstream's portable source list does not include SIMD dispatch objects.
+  target_compile_definitions(${zlib} PRIVATE CPU_NO_SIMD)
+  add_library(${image} OBJECT ${PDF_FX_LCMS2} ${PDF_FX_LIBOPENJPEG})
+  set(codecs ${font} ${zlib} ${image})
+
+  add_library(${archive}_jpeg8 OBJECT ${PDF_JPEG} ${PDF_JPEG12} ${PDF_JPEG16})
+  add_library(${archive}_jpeg12 OBJECT ${PDF_JPEG12} ${PDF_JPEG16})
+  add_library(${archive}_jpeg16 OBJECT ${PDF_JPEG16})
+  foreach(bits IN ITEMS 8 12 16)
+    set(jpeg "${archive}_jpeg${bits}")
+    target_compile_definitions(${jpeg} PRIVATE NO_GETENV NO_PUTENV BITS_IN_JSAMPLE=${bits})
+    list(APPEND codecs ${jpeg})
+  endforeach()
+  if(NOT archive STREQUAL "probe")
+    foreach(codec IN LISTS codecs)
+      use_private_names(${codec})
+    endforeach()
+  endif()
+  target_link_libraries(${archive} PRIVATE ${codecs})
+endfunction()
+
+add_library(probe STATIC)
+link_codecs(probe)
 add_custom_command(OUTPUT "${private_names}"
-  COMMAND "${SCOOP_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/private_symbols.py"
+  COMMAND "${SCOOP_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/pdfium_symbols.py"
           "${CMAKE_NM}" "$<TARGET_FILE:probe>" "${private_names}" "${CMAKE_SYSTEM_NAME}"
-  DEPENDS probe private_symbols.py VERBATIM)
+  DEPENDS probe ../../scripts/pdfium_symbols.py ../../scripts/pdfium_objects.py VERBATIM)
 
 # Small, checked source overlays for the pinned upstream revision. Keep
 # changes in the build tree so all SDKs share the same verified input.
@@ -108,7 +148,7 @@ endif()
 file(GLOB extensions CONFIGURE_DEPENDS extensions/*.cpp extensions/*.h)
 set_property(SOURCE ${extensions} APPEND PROPERTY INCLUDE_DIRECTORIES "${PDFIUM_SOURCE}/public")
 add_library(core OBJECT ${PDF_CORE} ${platform} ${extensions} subsetter.cc
-  ${PDF_FX_AGG} ${PDF_FX_LCMS2} ${PDF_FX_LIBOPENJPEG} ${PDF_HIGHWAY})
+  ${PDF_FX_AGG} ${PDF_HIGHWAY})
 # Exclude SVE for the alignment constraints in PDFium's Highway recipe.
 # Preserve Highway's compiler-specific checks for other SIMD instruction sets.
 set_source_files_properties(${PDF_HIGHWAY}
@@ -116,39 +156,23 @@ set_source_files_properties(${PDF_HIGHWAY}
   "${PDFIUM_SOURCE}/core/fxge/dib/cfx_dibitmap_hwy.cpp"
   "${PDFIUM_SOURCE}/core/fxge/dib/cstretchengine_hwy.cpp"
   PROPERTIES COMPILE_DEFINITIONS HWY_DISABLED_TARGETS=HWY_ALL_SVE)
-foreach(target core font_codecs)
-  target_sources(${target} PRIVATE "${private_names}")
-  if(MSVC)
-    target_compile_options(${target} PRIVATE "/FI${private_names}")
-  else()
-    target_compile_options(${target} PRIVATE -include "${private_names}")
-  endif()
-endforeach()
+use_private_names(core)
 set_property(SOURCE subsetter.cc APPEND PROPERTY INCLUDE_DIRECTORIES "${hb}")
 add_library(harfbuzz OBJECT hb.cc)
 target_include_directories(harfbuzz PRIVATE "${hb}")
 target_compile_definitions(harfbuzz PRIVATE HB_NO_PRAGMA_GCC_DIAGNOSTIC_ERROR
                                             HB_NO_PRAGMA_GCC_DIAGNOSTIC_WARNING)
 
-# The Chromium JPEG and zlib headers already namespace their C APIs.
-add_library(jpeg8 OBJECT ${PDF_JPEG} ${PDF_JPEG12} ${PDF_JPEG16})
-add_library(jpeg12 OBJECT ${PDF_JPEG12} ${PDF_JPEG16})
-add_library(jpeg16 OBJECT ${PDF_JPEG16})
-foreach(bits IN ITEMS 8 12 16)
-  target_compile_definitions(jpeg${bits} PRIVATE NO_GETENV NO_PUTENV BITS_IN_JSAMPLE=${bits})
-endforeach()
-set(zlib_src adler32.c compress.c cpu_features.c crc32.c deflate.c inffast.c inflate.c
-             inftrees.c trees.c uncompr.c zutil.c)
-list(TRANSFORM zlib_src PREPEND "${third}/zlib/")
-add_library(zlib OBJECT ${zlib_src})
-# This is upstream zlib's portable source list, without SIMD dispatch objects.
-target_compile_definitions(zlib PRIVATE CPU_NO_SIMD)
-
 # ICU's bidi and character property tables are compiled into icuuc.
 file(STRINGS "${icu}/common/sources.txt" icu_src REGEX "^[a-z0-9_]+[.]cpp$")
 list(TRANSFORM icu_src PREPEND "${icu}/common/")
 add_library(icu OBJECT ${icu_src} "${icu}/stubdata/stubdata.cpp")
-target_compile_definitions(icu PRIVATE U_COMMON_IMPLEMENTATION)
+# These global implementation types and functions bypass ICU's urename.h.
+# Rename the types before C++ mangling, including constructors and destructors.
+target_compile_definitions(icu PRIVATE U_COMMON_IMPLEMENTATION
+  UCaseMap=scoop_pdfium_private_UCaseMap CReg=scoop_pdfium_private_CReg
+  uprv_detectWindowsTimeZone=scoop_pdfium_private_uprv_detectWindowsTimeZone
+  uprv_getDefaultCodepage=scoop_pdfium_private_uprv_getDefaultCodepage)
 target_compile_options(icu PRIVATE ${enable_rtti})
 
 add_library(abseil OBJECT sampling.cc
@@ -158,8 +182,8 @@ add_library(abseil OBJECT sampling.cc
 # Only object libraries here. No import library or nested archive can satisfy
 # the static SDK contract.
 add_library(scoop_pdfium STATIC)
-target_link_libraries(scoop_pdfium PRIVATE core font_codecs harfbuzz jpeg8 jpeg12 jpeg16
-                                            zlib icu abseil)
+link_codecs(scoop_pdfium)
+target_link_libraries(scoop_pdfium PRIVATE core harfbuzz icu abseil)
 
 # Detect the toolchain feature directly instead of relying on the OS version.
 include(CheckCXXSourceCompiles)
