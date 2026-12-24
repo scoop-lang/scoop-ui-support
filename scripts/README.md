@@ -22,7 +22,7 @@ python3 scripts/build_skia.py --target "$target" --build-dir "target/skia/$targe
 | Linux GNU | 支持 x86-64 和 AArch64。使用配套的 Clang 和 llvm-ar，可传入 `--cc /usr/lib/llvm-22/bin/clang`。 |
 | macOS 和 iOS | 在安装 Xcode 的 macOS 主机上运行。`--target` 区分架构、真机和模拟器，`--sdk` 可覆盖默认 SDK。部署版本由 `MACOSX_DEPLOYMENT_TARGET` 和 `IPHONEOS_DEPLOYMENT_TARGET` 指定，默认分别为 15.0 和 17.0。 |
 | Windows | Microsoft UCRT 目标在配置好 MSVC 和 Windows SDK 的 x64 环境中使用 clang-cl。两个 LLVM-MinGW 目标用 `--cc` 指定对应 CRT 的 clang。 |
-| HarmonyOS | 使用 `--target aarch64-unknown-linux-ohos`，通过 `--cc` 和 `--native-sysroot` 指定配套 LLVM 22 与 OHOS sysroot。独立的 [HarmonyOS 实验脚本](https://github.com/scoop-lang/scoop-ui/blob/main/spikes/harmonyos/ui/build_skia.py) 接受原有的 `--sdk-root` 参数。 |
+| HarmonyOS | 使用 `--target aarch64-unknown-linux-ohos`，通过 `--cc` 和 `--native-sysroot` 指定配套的 Scoop LLVM 与 OHOS sysroot。独立的 [HarmonyOS 实验脚本](https://github.com/scoop-lang/scoop-ui/blob/main/spikes/harmonyos/ui/build_skia.py) 接受原有的 `--sdk-root` 参数。 |
 | Wasm GC | 激活 Emscripten SDK 后使用 `--target wasm32-unknown-wasmgc`。默认支持 WebGL 2，添加 `--webgpu` 可同时构建 Graphite 和 Dawn 的 WebGPU 支持，需要 Emscripten 的 emdawnwebgpu 端口。 |
 
 ## Wasm WebGPU
@@ -39,6 +39,10 @@ python3 scripts/build_skia.py --target "$target" --webgpu --build-dir "target/sk
 ## 验证
 
 在仓库根运行 `python3 -m unittest discover -s scripts/tests` 可检查各目标的配置和命令行参数。测试无需安装各平台 SDK。
+
+[WOFF2 检查](../.github/scripts/check_woff2.py) 在鸿蒙和两个 Wasm 构建中比对真实的 `scoop.compression 0.1.4`。它先核对注册表原生包的 SHA-256，再检查归档对象和强符号是否唯一，检查 FreeType 对私有 Brotli 的引用是否可解析。示例同时链接公开解码器及 Skia 的私有版本。Wasm 在 Node 中实际解码 WOFF2，鸿蒙执行禁止未解析符号的交叉链接。
+
+Skia v0.1.1 可在主线执行 `gh workflow run release.yml --ref main -f version=v0.1.1 -f woff2_patch=true`。此模式只编译三个包含 WOFF2 的 SDK，其余九份按锁定摘要复用 v0.1.0 的归档。构建脚本、Skia 输入和工具版本均纳入 [发布计划](../.github/scripts/plan.py) 的摘要，变化后会拒绝此模式。普通手动构建和新版本仍可运行完整矩阵。
 
 ## PDFium
 

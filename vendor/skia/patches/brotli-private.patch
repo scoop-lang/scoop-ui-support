@@ -1,0 +1,52 @@
+--- a/third_party/brotli/BUILD.gn
++++ b/third_party/brotli/BUILD.gn
+@@ -8,4 +8,48 @@
+ third_party("brotli") {
+   public_include_dirs = [ "../externals/brotli/c/include" ]
+-
++
++  # Export the private names through this target's public config so
++  # Brotli and its FreeType consumers agree without changing other code.
++  public_defines = []
++  foreach(symbol, [
++    "BrotliBuildCodeLengthsHuffmanTable",
++    "BrotliBuildHuffmanTable",
++    "BrotliBuildSimpleHuffmanTable",
++    "BrotliDecoderAttachDictionary",
++    "BrotliDecoderCreateInstance",
++    "BrotliDecoderDecompress",
++    "BrotliDecoderDecompressStream",
++    "BrotliDecoderDestroyInstance",
++    "BrotliDecoderErrorString",
++    "BrotliDecoderGetErrorCode",
++    "BrotliDecoderHasMoreOutput",
++    "BrotliDecoderHuffmanTreeGroupInit",
++    "BrotliDecoderIsFinished",
++    "BrotliDecoderIsUsed",
++    "BrotliDecoderSetParameter",
++    "BrotliDecoderStateCleanup",
++    "BrotliDecoderStateCleanupAfterMetablock",
++    "BrotliDecoderStateInit",
++    "BrotliDecoderStateMetablockBegin",
++    "BrotliDecoderTakeOutput",
++    "BrotliDecoderVersion",
++    "BrotliDefaultAllocFunc",
++    "BrotliDefaultFreeFunc",
++    "BrotliGetDictionary",
++    "BrotliGetTransforms",
++    "BrotliInitBitReader",
++    "BrotliSafeReadBits32Slow",
++    "BrotliSetDictionaryData",
++    "BrotliSharedDictionaryAttach",
++    "BrotliSharedDictionaryCreateInstance",
++    "BrotliSharedDictionaryDestroyInstance",
++    "BrotliTransformDictionaryWord",
++    "BrotliWarmupBitReader",
++    "_kBrotliContextLookupTable",
++    "_kBrotliPrefixCodeRanges",
++    "kBrotliBitMask",
++  ]) {
++    public_defines += [ "${symbol}=scoop_skia_private_${symbol}" ]
++  }
++
+   # Brotli is used by freetype and libjxl; they only need to decode brotli.

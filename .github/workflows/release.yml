@@ -24,6 +24,10 @@ on:
         description: 'Also build the Apple SDKs in one ARM64 job'
         type: boolean
         default: false
+      woff2_patch:
+        description: 'Rebuild bundled WOFF2 targets and verify unchanged v0.1.0 SDKs'
+        type: boolean
+        default: false
       reuse_run:
         description: 'Optional previous main dispatch with matching native inputs'
         type: string
@@ -43,7 +47,7 @@ concurrency:
 
 env:
   APPLE: ${{ github.ref_type == 'tag' || inputs.apple == true || (github.event_name == 'workflow_dispatch' && inputs.version != '') }}
-  SCOOP_VERSION: 0.1.8
+  SCOOP_VERSION: 0.1.10
   TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
 
 jobs:
@@ -69,6 +73,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REUSE_RUN: ${{ inputs.reuse_run }}
+          WOFF2_PATCH: ${{ inputs.woff2_patch }}
         run: python .github/scripts/plan.py >> "$GITHUB_OUTPUT"
       - if: steps.select.outputs.restored != '0'
         uses: actions/upload-artifact@v7
@@ -130,7 +135,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build zlib1g-dev pkg-config libegl-dev libgles-dev libfontconfig-dev libfreetype-dev
+          sudo apt-get install -y ninja-build zstd zlib1g-dev pkg-config libegl-dev libgles-dev libfontconfig-dev libfreetype-dev
       - if: matrix.os == 'wasm'
         uses: ./tools/.github/actions/install-emscripten
       - name: Build and package the selected native component
@@ -144,10 +149,19 @@ jobs:
           mkdir tmp/check
           tar -xJf "dist/$COMPONENT-$TARGET.tar.xz" -C tmp/check
           flags=(-std=c++20 -DSK_RELEASE -DSK_GANESH -fno-rtti -Itmp/check/include/skia scripts/tests/smoke.cpp tmp/check/libscoop_skia.a)
-          case "$TARGET" in
-            *-linux-ohos)
+          if [[ "$TARGET" == *-ohos || "$TARGET" == wasm* ]]; then
+            if [[ "$TARGET" == *-ohos ]]; then
               sdk=$(scoopup show | sed -n 's/^Root: //p')
               bin="$sdk/libexec/llvm/bin"
+              tools=("$bin/llvm-ar" "$bin/llvm-nm")
+            else
+              tools=(emar emnm)
+            fi
+            python .github/scripts/check_woff2.py "$TARGET" tmp/check/libscoop_skia.a tmp/compression "${tools[@]}"
+            flags+=(-DSCOOP_TEST_BROTLI tmp/compression/libbrotlidec.a tmp/compression/libbrotlicommon.a)
+          fi
+          case "$TARGET" in
+            *-linux-ohos)
               native="$sdk/lib/$TARGET/native"
               builtins=("$native"/llvm/lib/clang/*/lib/aarch64-linux-ohos/libclang_rt.builtins.a)
               "$bin/clang++" --target="$TARGET" --sysroot="$native/sysroot" \
