@@ -14,11 +14,11 @@
 | --- | --- |
 | `skia` | macOS arm64 和 x86_64，iOS arm64 设备和模拟器，Linux GNU arm64 和 x86_64，鸿蒙 arm64，Windows x64 MSVC UCRT 和 LLVM-MinGW 两种 CRT，Wasm GC 的 WebGL 版本 |
 | `skia-webgpu` | Wasm GC 的 WebGL + WebGPU 版本，需链接 emdawnwebgpu |
-| `pdfium` | macOS、Linux GNU 的 arm64 和 x86_64，iOS arm64 设备和模拟器，Windows x64 的 MSVC 与两种 MinGW CRT |
+| `pdfium` | macOS、Linux GNU 的 arm64 和 x86_64，iOS arm64 设备和模拟器，鸿蒙 arm64，Windows x64 的 MSVC 与两种 MinGW CRT，Wasm GC |
 
 两个 Wasm 包都启用 SIMD128。Wasm 与鸿蒙自带的 FreeType 通过 Brotli 读取 WOFF2。其他平台继续采用原有系统字体后端。版本和目标组合由 [发布脚本](scripts/release.py) 校验。
 
-[PDFium 阅读组件](vendor/pdfium/README.md) 使用独立动态库。其归档含 `include/pdfium/`、目标运行库、原始构建记录、许可与 `support.json`。仅使用 UI 或调用 SkPDF 生成文件时无需下载。阅读组件使用[独立工作流](.github/workflows/pdfium.yml)核验并封装上游固定版本，不重新构建 Skia。
+[PDFium 阅读组件](vendor/pdfium/README.md) 从锁定源码构建静态库。归档包含 `include/pdfium/`、`lib/libscoop_pdfium.a`（MSVC 为 `lib/scoop_pdfium.lib`）、源码锁、许可和 `support.json`。仅使用 UI 或调用 SkPDF 生成文件时无需下载。阅读组件通过[独立工作流](.github/workflows/pdfium.yml)发布，和现有 Skia 库可以在同一程序中链接。
 
 ## 本地构建
 

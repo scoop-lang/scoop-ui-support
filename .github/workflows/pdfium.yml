@@ -4,9 +4,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/pdfium.yml'
-      - 'scripts/pdfium.py'
-      - 'scripts/source.py'
+      - 'scripts/pdfium*.py'
       - 'scripts/release.py'
+      - 'scripts/skia_support.py'
       - 'scripts/tests/*pdfium*'
       - 'vendor/pdfium/**'
       - 'LICENSE-*'
@@ -14,17 +14,21 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/pdfium.yml'
-      - 'scripts/pdfium.py'
-      - 'scripts/source.py'
+      - 'scripts/pdfium*.py'
       - 'scripts/release.py'
+      - 'scripts/skia_support.py'
       - 'scripts/tests/*pdfium*'
       - 'vendor/pdfium/**'
       - 'LICENSE-*'
   workflow_dispatch:
     inputs:
+      apple:
+        description: Build all four Apple SDKs in one ARM64 job
+        type: boolean
+        default: false
       version:
         type: string
-        description: 'Optional new vMAJOR.MINOR.PATCH release on main for PDFium only'
+        description: Optional new vMAJOR.MINOR.PATCH release on main for PDFium only
         required: false
 
 permissions:
@@ -34,10 +38,15 @@ concurrency:
   group: pdfium-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  SCOOP_VERSION: 0.1.10
+  TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
+
 jobs:
-  package:
-    runs-on: ubuntu-26.04
-    timeout-minutes: 15
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,74 +54,158 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - name: Verify recipes, locked inputs and all binary platforms
-        run: |
-          python -m unittest discover -s scripts/tests
-          python scripts/pdfium.py pack
-          python scripts/pdfium.py check
-          (cd dist/pdfium && sha256sum -c SHA256SUMS)
+      - run: python -m unittest discover -s scripts/tests
+      - id: plan
+        name: Verify pinned PDFium and dependency source trees
+        run: python scripts/pdfium_ci.py plan >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
-          name: pdfium
-          path: dist/pdfium/
+          name: pdfium-sources
+          path: downloads/pdfium/
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
-  smoke:
-    needs: package
+  build:
+    needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {runner: ubuntu-26.04, target: x86_64-unknown-linux-gnu}
-          - {runner: ubuntu-26.04-arm, target: aarch64-unknown-linux-gnu}
-          - {runner: windows-2025, target: x86_64-pc-windows-msvc-ucrt}
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    name: PDFium (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 10
+    timeout-minutes: 120
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - if: contains(matrix.target, 'llvm-mingw')
+        uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop
+          ref: v${{ env.SCOOP_VERSION }}
+          path: compiler
+          sparse-checkout: |
+            scripts
+            compiler/target-data
+            sysroot/libraries
+          persist-credentials: false
+      - if: "!contains(matrix.target, 'llvm-mingw')"
+        uses: actions/checkout@v7
+        with:
+          repository: scoop-lang/scoop-base-cones
+          ref: ${{ env.TOOLS_REF }}
+          path: tools
+          sparse-checkout: |
+            .github/actions/install-scoop
+            .github/actions/install-emscripten
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - if: matrix.os == 'linux' || matrix.os == 'hmos' || endsWith(matrix.target, '-msvc-ucrt')
+        uses: ./tools/.github/actions/install-scoop
+        with:
+          version: ${{ env.SCOOP_VERSION }}
+          target: ${{ matrix.os == 'hmos' && matrix.target || '' }}
+      - if: endsWith(matrix.target, '-msvc-ucrt')
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+      - if: matrix.os == 'wasm'
+        uses: ./tools/.github/actions/install-emscripten
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+      - uses: actions/download-artifact@v8
+        with:
+          name: pdfium-sources
+          path: downloads/pdfium
+      - name: Build, package and link the entire installed archive
+        run: python scripts/pdfium_ci.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pdfium-sdk-${{ matrix.target }}
+          path: dist/pdfium/*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  apple:
+    needs: prepare
+    if: github.event_name == 'workflow_dispatch' && (inputs.apple || inputs.version != '')
+    runs-on: macos-26
+    timeout-minutes: 180
+    env:
+      TARGET: apple
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: pdfium-sources
+          path: downloads/pdfium
+      - name: Cross-compile Intel macOS and iOS alongside native ARM64
+        run: |
+          test "$(uname -m)" = arm64
+          command -v ninja || brew install ninja
+          python scripts/pdfium_ci.py build
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pdfium-sdk-apple
+          path: dist/pdfium/*.tar.xz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: [build, apple]
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      (needs.apple.result == 'success' || needs.apple.result == 'skipped')
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: pdfium
-          path: dist
-      - name: Extract the exact packaged runtime
-        shell: bash
+          pattern: pdfium-sdk-*
+          path: dist/pdfium
+          merge-multiple: true
+      - name: Validate every object, platform, manifest and SDK checksum
         env:
-          TARGET: ${{ matrix.target }}
+          APPLE: ${{ needs.apple.result }}
+          VERSION: ${{ inputs.version }}
         run: |
-          (cd dist && sha256sum -c SHA256SUMS)
-          mkdir sdk
-          tar -xJf "dist/pdfium-$TARGET.tar.xz" -C sdk
-      - name: Exercise the C SDK on Linux
-        if: runner.os == 'Linux'
-        run: |
-          cc -std=c11 -Wall -Wextra -Werror -Isdk/include/pdfium scripts/tests/pdfium_smoke.c \
-            -Lsdk/lib -lpdfium -Wl,-rpath,"$PWD/sdk/lib" -o smoke
-          ./smoke
-      - if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+          args=()
+          if [[ "$APPLE" == skipped && -z "$VERSION" ]]; then args+=(--skip-apple); fi
+          python3 scripts/pdfium.py check "${args[@]}"
+          (cd dist/pdfium && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v7
         with:
-          arch: amd64
-      - name: Exercise the shared Windows DLL through its import library
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          cl /nologo /std:c11 /Isdk\include\pdfium scripts\tests\pdfium_smoke.c sdk\lib\pdfium.dll.lib /Fe:sdk\bin\smoke.exe || exit /b 1
-          sdk\bin\smoke.exe
+          name: pdfium-release
+          path: dist/pdfium/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   publish:
-    needs: smoke
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.version != ''
-    runs-on: ubuntu-26.04
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.version != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: pdfium
+          name: pdfium-release
           path: dist
       - name: Release only the validated PDFium SDKs
         env:
@@ -127,7 +220,7 @@ jobs:
           if [ -z "$draft" ]; then
             gh api --method POST "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
             gh release create "$TAG" --verify-tag --draft --title "PDFium SDKs $TAG" \
-              --notes "PDFium only. Dynamic C libraries, matching headers, build metadata and licenses. Skia stays at v0.1.0."
+              --notes "Static PDFium C SDKs for all Scoop UI targets, with headers, source revisions and licenses."
           elif [ "$draft" != true ]; then
             echo "Use a new version for a published release." >&2
             exit 1

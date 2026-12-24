@@ -1,16 +1,29 @@
-# PDFium 的来源与使用范围
+# PDFium 静态 SDK
 
-本组件使用 [bblanchon/pdfium-binaries 的 chromium/8230 非 V8 构建](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium/8230)，对应 PDFium `162.0.8230.0`。归档只分发独立动态库、配套头文件、原始构建记录和许可。Apple、Linux 和 Windows 制品均可在 Linux 上重新封装，无需在应用项目内构建 Chromium 工具链。
+版本 `162.0.8230.0` 对应 [PDFium 提交 2be387ab](https://pdfium.googlesource.com/pdfium/+/2be387ab2df44893ceeafda0a692c20c48bad941)。消费端只需选择对应的 `pdfium-<target>.tar.xz`，无需 Chromium 工具链或运行时库搜索路径。
 
-- [PDFium 源码提交](https://pdfium.googlesource.com/pdfium/+/2be387ab2df44893ceeafda0a692c20c48bad941) 与 [上游打包配方](https://github.com/bblanchon/pdfium-binaries/tree/1534a5845fe94615e981afcc3eb3bc1663c89c80) 分别锁定。`build/revinfo.json` 记录上游依赖版本，`build/VERSION` 和 `build/args.gn` 记录构建输入。该版本按 [默认渲染器设置](https://pdfium.googlesource.com/pdfium/+/2be387ab2df44893ceeafda0a692c20c48bad941/build_overrides/pdfium.gni) 使用 AGG，关闭 Skia、V8 和 XFA。
-- [SHA256SUMS](SHA256SUMS) 固定七份输入，与发布页提供的 SHA-256 一一核对。每次打包均验证本地缓存。归档保留 `licenses/pdfium/LICENSE` 及上游 `licenses/` 中全部第三方声明。再次分发时将许可随运行库交给使用者。
-- `support.json` 包含 `schema=1`、`component=pdfium`、`target`、`pdfium` 源提交、`version`、`abi=pdfium-c`、`linkage`、`library`、`features` 和 `upstream`。只用本组件内 `include/pdfium` 的公开头文件，按各平台装载匹配的同版本动态库。与图形库联合使用时只通过 C 接口交换字节和几何数据。
+## 构建边界
 
-| 目标 | 交付路径与使用方式 |
+[锁文件](sources.json) 记录 PDFium 和所需 DEPS 的上游仓库、提交、相对目录及 SHA-256。Gitiles 生成的 tar 会写入请求时间，同一提交的压缩字节会变化。目录摘要对相对路径排序后，逐项向 SHA-256 输入路径的 UTF-8 字节、一个零字节及文件内容的 32 字节 SHA-256。单文件条目使用解码后文件的 SHA-256。缓存命中及离线构建同样校验。请在更新版本时同时审查锁文件、许可表、[源文件清单](files.cmake) 和兼容修改。
+
+[CMake](CMakeLists.txt) 按上游生产目标编译解析、编辑、渲染、文字、批注、表单及保存模块。以 AGG 和 FreeType 绘制，包含 ICU 双向文字、HarfBuzz 字体子集、JPEG、OpenJPEG、Brotli、zlib 和 Little CMS。关闭 V8、XFA 和 PDFium 的 Skia 后端。PDF 写入端可以继续使用独立的 Skia SDK。
+
+同一进程内两份 HarfBuzz 的功能集不同。[私有编译单元](hb.cc) 把 PDFium 的子集化实现及其 C++ 模板放入独立命名空间。[符号清单工具](private_symbols.py) 只读取同一工具链为 FreeType 和 Brotli 编译的 C 定义，生成私有汇编标签。ICU 使用库后缀，JPEG 和 zlib 沿用 Chromium 的名称映射。最终归档直接包含目标对象，保留 PDFium、Scoop 扩展及 C++ 运行库各自的 ABI。
+
+## 包内容
+
+| 路径 | 内容 |
 | --- | --- |
-| `aarch64-apple-darwin`、`x86_64-apple-darwin` | `lib/libpdfium.dylib`，macOS 13+。按 `@rpath` 配置应用的 Frameworks 目录或显式加载应用内的库。 |
-| `aarch64-apple-ios`、`aarch64-apple-ios-sim` | `lib/pdfium.framework`，iOS 17+。嵌入应用并按应用身份签名。两者不能互换。 |
-| `aarch64-unknown-linux-gnu`、`x86_64-unknown-linux-gnu` | `lib/libpdfium.so`，glibc。应用打包时保留运行库并按部署路径装载。 |
-| `x86_64-pc-windows-msvc-ucrt`、`x86_64-w64-windows-llvm-mingw-ucrt`、`x86_64-w64-windows-llvm-mingw-msvcrt` | `bin/pdfium.dll` 和 MSVC 格式的 `lib/pdfium.dll.lib`。三者共享 x64 DLL，各自的 `support.json` 和归档摘要不同。MinGW 可通过 Windows 装载接口调用。 |
+| `lib/libscoop_pdfium.a` | 常规静态归档，包含两个 LLVM-MinGW CRT 各自的构建 |
+| `lib/scoop_pdfium.lib` | 仅供 x64 MSVC UCRT 使用的静态 COFF 归档 |
+| `include/pdfium/*.h` | 上游 C 头文件及 [scoop_pdfium.h](extensions/scoop_pdfium.h) |
+| `support.json`、`build/sources.json` | SDK 目标、能力、链接方式和源码锁 |
+| `licenses/` | Scoop UI Support 与各原生依赖许可 |
 
-工作流检查每个库的实际格式、处理器和目标平台。Linux 双架构与 Windows x64 另执行[原生测试](../../scripts/tests/pdfium_smoke.c)，覆盖加载文档、提取文字、查询字符框和带行距的 BGRA 绘制。Apple 目标的本地验证见[构建说明](../../scripts/README.md#pdfium)。发布新版本前核实上游版本、源码提交、许可、所有输入摘要、应用的实际加载路径和平台支持范围。鸿蒙和 Wasm 需要独立集成验证。
+扩展和 PDFium 内部对象一起编译，仅在边界传递公开 C 句柄、整数和缓冲区。签名扩展枚举嵌套字段并在工作副本上预留签名位置，证书处理和签名计算由调用方负责。页面扩展在移动或删除前规范化目的地，并在导入时迁移表单、链接和书签。失败后调用方丢弃工作副本。
+
+## 链接
+
+使用目标 C++ 链接器。Apple 增加 CoreGraphics 和 CoreFoundation，Windows 增加 advapi32、gdi32、user32。Linux 使用 pthread 和 dl。鸿蒙使用 Scoop 对应的 C++ 共享运行库。Wasm GC 与 Skia 共用 Emscripten 的 Wasm 异常和 longjmp 配置。
+
+[构建与发布步骤](../../scripts/README.md#pdfium) 包括如何从安装包强制链接全部成员，以及如何仅发布 PDFium。

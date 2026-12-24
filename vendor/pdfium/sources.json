@@ -1,0 +1,107 @@
+{
+  "pdfium": {
+    "repository": "https://pdfium.googlesource.com/pdfium",
+    "revision": "2be387ab2df44893ceeafda0a692c20c48bad941",
+    "dest": "",
+    "sha256": "087a6bd69054cc7806f597b44e51f119581055b47094cdd57242acbeb6d65aa6"
+  },
+  "build": {
+    "repository": "https://chromium.googlesource.com/chromium/src/build",
+    "revision": "ea8025d38ce87efc45b6fded51b634657194fc6e",
+    "dest": "build",
+    "sha256": "e9a683981ddd2d7297e21c696bfc7c1f603e357fc2a2fcbf66c39bbccba83ee2"
+  },
+  "abseil-cpp": {
+    "repository": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp",
+    "revision": "2ff965e713ee3f268495ae3f07e45611837d4810",
+    "dest": "third_party/abseil-cpp",
+    "sha256": "bfa98a2379400f1631aef7146f6edb1604a6ce3e5b4014b7e849384dd09eb3b2"
+  },
+  "fast_float": {
+    "repository": "https://chromium.googlesource.com/external/github.com/fastfloat/fast_float",
+    "revision": "dd25733fc73159330a883da357632ca517e17703",
+    "dest": "third_party/fast_float/src",
+    "sha256": "7e09b71be2528becab6e0611bae33c3fb0ff006044eca52daa259e17f32cde51"
+  },
+  "dragonbox": {
+    "repository": "https://chromium.googlesource.com/external/github.com/jk-jeon/dragonbox",
+    "revision": "beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44",
+    "dest": "third_party/dragonbox/src",
+    "sha256": "78f0303fb63d13742d05e6819c956469654ff571370fd9cbe40dd17db29344d5"
+  },
+  "freetype": {
+    "repository": "https://chromium.googlesource.com/chromium/src/third_party/freetype2",
+    "revision": "28c9638df3886c45ef9ff59c2d2179d627c0301d",
+    "dest": "third_party/freetype/src",
+    "sha256": "fff2a708a133525958371232627c066f7ae6794612d5ca8e4d50442254693d4a"
+  },
+  "zlib": {
+    "repository": "https://chromium.googlesource.com/chromium/src/third_party/zlib",
+    "revision": "02826dbec8efeccfcd8960142c75fd704f0ddd03",
+    "dest": "third_party/zlib",
+    "sha256": "e32939999e2bcb53ea3171e39652547197882433a507d9f86323f6200a33a36a"
+  },
+  "libjpeg_turbo": {
+    "repository": "https://chromium.googlesource.com/chromium/deps/libjpeg_turbo",
+    "revision": "640f254ad0fa03f6b1f29f89b7dd9366f2f6e533",
+    "dest": "third_party/libjpeg_turbo",
+    "sha256": "d272aa3d63e009e5902633f4625fa61a8e9dd5df88a419ad1b5ca5ff5b040781"
+  },
+  "brotli": {
+    "repository": "https://chromium.googlesource.com/chromium/src/third_party/brotli",
+    "revision": "c4af64aa2d6d78ae01849833e945089061a655e6",
+    "dest": "third_party/brotli",
+    "sha256": "87c5fc2221efabd37ac3253d864e5faab537a752a63338b2d60d4fdd74cc41e2"
+  },
+  "highway": {
+    "repository": "https://chromium.googlesource.com/external/github.com/google/highway",
+    "revision": "2607d3b5b0113992fe84d3848859eae13b3b52c1",
+    "dest": "third_party/highway/src",
+    "sha256": "c863784a4a347f3d744b66f77e1f31863cebfc60a01c9c914bfa3503e35c607b"
+  },
+  "harfbuzz": {
+    "repository": "https://chromium.googlesource.com/external/github.com/harfbuzz/harfbuzz",
+    "revision": "c8f3caa93552614c7f2dac71d506671fbe07dacf",
+    "path": "src",
+    "dest": "third_party/harfbuzz/src/src",
+    "sha256": "5aa244fcd09c62ed7dc8a0357c1cf28823b2a6f76bbf651c133778c6ce1975b5"
+  },
+  "icu-common": {
+    "repository": "https://chromium.googlesource.com/chromium/deps/icu",
+    "revision": "d3c612f4414600bd06a68db89944df130b5bc248",
+    "path": "source/common",
+    "dest": "third_party/icu/source/common",
+    "sha256": "bfca162f6a4407a70f32086ec6d06a448ea97d84604b6dcae953de6c708217af"
+  },
+  "icu-stubdata": {
+    "repository": "https://chromium.googlesource.com/chromium/deps/icu",
+    "revision": "d3c612f4414600bd06a68db89944df130b5bc248",
+    "path": "source/stubdata",
+    "dest": "third_party/icu/source/stubdata",
+    "sha256": "5d2ade6bc98292feac92231d9c9c767d6eda744d7aa83fe12c8181125f34a175"
+  },
+  "icu-license": {
+    "repository": "https://chromium.googlesource.com/chromium/deps/icu",
+    "revision": "d3c612f4414600bd06a68db89944df130b5bc248",
+    "path": "LICENSE",
+    "dest": "third_party/icu/LICENSE",
+    "text": true,
+    "sha256": "e55522d81edc687a341a4411e0776e54ca654e90147f354a90458aaced4116af"
+  },
+  "harfbuzz-license": {
+    "repository": "https://chromium.googlesource.com/external/github.com/harfbuzz/harfbuzz",
+    "revision": "c8f3caa93552614c7f2dac71d506671fbe07dacf",
+    "path": "COPYING",
+    "dest": "third_party/harfbuzz/src/COPYING",
+    "text": true,
+    "sha256": "ba8f810f2455c2f08e2d56bb49b72f37fcf68f1f4fade38977cfd7372050ad64"
+  },
+  "chromium-license": {
+    "repository": "https://chromium.googlesource.com/chromium/src",
+    "revision": "533325fde2adaf0e2355e6dce23fe6012da17ccb",
+    "path": "LICENSE",
+    "dest": "build/LICENSE",
+    "text": true,
+    "sha256": "368cca1106be99d39ecd32a38d8305585d802a475effb66380b91ffc9bcf709b"
+  }
+}
