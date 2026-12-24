@@ -54,4 +54,6 @@ python3 scripts/pdfium.py pack --offline --smoke \
 
 Linux GNU 对应架构使用 `--cc /path/to/clang`。鸿蒙还要提供 `--native-sysroot /path/to/native/sysroot`。Windows MSVC 在开发者环境下指定 `clang-cl.exe`，LLVM-MinGW 的两个目标分别指定相应工具链的 `clang.exe`。Wasm 先激活与 Scoop UI 一致的 Emscripten SDK。实际参数见 [CI 入口](pdfium_ci.py)。
 
-完整目录执行 `python3 scripts/pdfium.py check`，核验全部 11 个目标后生成 `SHA256SUMS`。普通 PR 与主线 CI 只验证 Linux、鸿蒙、Wasm 和三种 Windows 配置。发布时在主线执行 `gh workflow run pdfium.yml --ref main -f version=v0.3.0`，后续选择尚未使用的标签。若只验证所有目标，传入 `-f apple=true` 并留空版本。四个 Apple 目标共用一个 ARM64 作业。独立工作流只上传 PDFium 归档与校验文件，保留已有 Skia 发行版和 Latest 标记。
+完整目录执行 `python3 scripts/pdfium.py check --skia downloads/skia`，核验全部 11 个目标并和正式 Skia 做强符号交集检查，成功后生成 `SHA256SUMS`。需要在 PATH 中提供 `llvm-nm`，并将[锁定的归档](../vendor/pdfium/skia-v0.1.0.sha256)放入 `downloads/skia/`。普通 PR 与主线 CI 只验证 Linux、鸿蒙、Wasm 和三种 Windows 配置。发布时在主线执行 `gh workflow run pdfium.yml --ref main -f version=v0.3.1`，后续选择尚未使用的标签。若只验证所有目标，传入 `-f apple=true` 并留空版本。四个 Apple 目标共用一个 ARM64 作业。独立工作流只上传 PDFium 归档与校验文件，保留已有 Skia 发行版和 Latest 标记。
+
+若已确认 Apple 归档与本次修复兼容，可在手动发布时显式指定 `-f reuse_run=<run-id>`，并保持 `apple` 关闭。该模式要求对应的 PDFium 工作流由当前 main 提交的 push 触发且已成功。它复用七份通过 CI 的产物，并从已发布的 v0.3.0 下载[四份经审查的 Apple 归档](../vendor/pdfium/apple-v0.3.0.sha256)。每份归档都重新核验摘要、目标、上游锁、ABI 和与 Skia 的联合符号。若变化涉及 Apple 实现、扩展接口或上游版本，请使用默认的完整源码构建。
