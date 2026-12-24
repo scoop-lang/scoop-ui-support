@@ -16,13 +16,13 @@ from release import archive_name, matrix
 WOFF2_RECIPE = "3d160ccb4425943b1360301c87c891e9230a310dc9e890047ddf372d2df0ed22"
 
 
-def recipe_digest():
+def recipe_digest(revision="HEAD"):
     tree = subprocess.check_output(
         [
             "git",
             "ls-tree",
             "-r",
-            "HEAD",
+            revision,
             "--",
             "vendor/skia",
             "vendor/pdfium/skia-v0.1.0.sha256",
@@ -64,8 +64,20 @@ def gh(*args):
     return subprocess.check_output(["gh", *args], text=True)
 
 
-def restore(run_id, rows):
-    if not run_id.isdecimal() or os.environ["GITHUB_REF"] != "refs/heads/main":
+def verified_base_run():
+    """Find a successful dispatch on this PR's exact base, never PR-produced archives."""
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    sha = event["pull_request"]["base"]["sha"]
+    path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/workflows/release.yml/runs"
+    runs = json.loads(
+        gh("api", f"{path}?event=workflow_dispatch&branch=main&head_sha={sha}&status=success")
+    )
+    return next((str(run["id"]) for run in runs["workflow_runs"] if run["head_sha"] == sha), None)
+
+
+def restore(run_id, rows, *, complete=False):
+    pr_check = complete and os.environ["GITHUB_EVENT_NAME"] == "pull_request"
+    if not run_id.isdecimal() or (os.environ["GITHUB_REF"] != "refs/heads/main" and not pr_check):
         raise ValueError("Only a main dispatch can reuse an earlier build")
     path = f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/runs/{run_id}"
     run = json.loads(gh("api", path))
@@ -78,6 +90,8 @@ def restore(run_id, rows):
     ):
         raise ValueError("Expected a completed main build in this repository")
     sha = run["head_sha"]
+    if complete and recipe_digest(sha) != WOFF2_RECIPE:
+        raise ValueError("The previous run did not build the reviewed WOFF2 recipe")
     subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"], check=True)
     subprocess.run(
         [
@@ -106,29 +120,52 @@ def restore(run_id, rows):
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
     artifacts = json.loads(gh("api", path + "/artifacts?per_page=100"))["artifacts"]
     available = {a["name"] for a in artifacts if not a["expired"]}
+    if complete:
+        if run["conclusion"] != "success" or "verify" not in passed or "checksums" not in available:
+            if pr_check:
+                return  # No verified baseline. Rebuild the three targets for this PR.
+            raise ValueError("A successful main verify job and its checksums are required")
+        gh("run", "download", run_id, "--name", "checksums", "--dir", "previous")
+        checksums = Path("previous/SHA256SUMS").read_text().splitlines()
+        expected = {name: digest for digest, name in map(str.split, checksums)}
+        names = {archive_name(r["component"], r["target"]) for r in matrix()}
+        if len(checksums) != len(names) or expected.keys() != names:
+            raise ValueError("Incomplete baseline SDK matrix")
     for row in rows:
         job = "build ({component}, {target}, {runner}, {os})".format(**row)
         if row["os"] in ("darwin", "ios"):
             job = "Apple SDKs (macos-26 arm64)"
         name = archive_name(row["component"], row["target"])
-        if job not in passed or name.removesuffix(".tar.xz") not in available:
-            continue
-        print(f"Reusing {name} from {sha}", file=sys.stderr)
-        gh("run", "download", run_id, "--name", name.removesuffix(".tar.xz"), "--dir", "reuse")
-        if not (Path("reuse") / name).is_file():
+        archive = Path("reuse") / name
+        if not archive.is_file():
+            if job not in passed or name.removesuffix(".tar.xz") not in available:
+                if complete and not pr_check:
+                    raise ValueError(f"Missing successful build artifact: {name}")
+                continue
+            print(f"Reusing {name} from {sha}", file=sys.stderr)
+            gh("run", "download", run_id, "--name", name.removesuffix(".tar.xz"), "--dir", "reuse")
+        if not archive.is_file():
             raise ValueError(f"Missing archive {name}")
+        if complete:
+            with archive.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha256").hexdigest() != expected[name]:
+                    raise ValueError(f"Checksum mismatch for restored {name}")
 
 
 if __name__ == "__main__":
     rows = matrix(apple=os.environ["APPLE"] == "true")
     if os.environ.get("WOFF2_PATCH") == "true":
-        if os.environ.get("REUSE_RUN") or recipe_digest() != WOFF2_RECIPE:
+        if recipe_digest() != WOFF2_RECIPE:
             raise ValueError("The WOFF2-only patch requires the reviewed native recipe")
         restore_unchanged(rows)
+        if previous := os.environ.get("REUSE_RUN"):
+            restore(previous, rows, complete=True)
     elif previous := os.environ.get("REUSE_RUN"):
         restore(previous, rows)
     elif os.environ["GITHUB_EVENT_NAME"] == "pull_request" and recipe_digest() == WOFF2_RECIPE:
         restore_unchanged(rows)
+        if previous := verified_base_run():
+            restore(previous, rows, complete=True)
     todo = [
         r for r in rows if not (Path("reuse") / archive_name(r["component"], r["target"])).exists()
     ]

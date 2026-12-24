@@ -44,6 +44,8 @@ python3 scripts/build_skia.py --target "$target" --webgpu --build-dir "target/sk
 
 Skia v0.1.1 可在主线执行 `gh workflow run release.yml --ref main -f version=v0.1.1 -f woff2_patch=true`。此模式只编译三个包含 WOFF2 的 SDK，其余九份按锁定摘要复用 v0.1.0 的归档。构建脚本、Skia 输入和工具版本均纳入 [发布计划](../.github/scripts/plan.py) 的摘要，变化后会拒绝此模式。普通手动构建和新版本仍可运行完整矩阵。
 
+若同一套 WOFF2 输入已经在主线通过完整校验，可同时加 `-f reuse_run=<run-id>`。此时只接受本仓库主线成功的手动构建，逐项检查原作业、原始校验清单和全部 12 个文件。工作流修复 PR 也可读取其基准提交的已验证产物。原生构建输入变化后不复用。
+
 ## PDFium
 
 构建需要 Python 3.11 以上、Clang、CMake 3.24 以上和 Ninja。第一次运行从[已锁定的 Gitiles 上游](../vendor/pdfium/sources.json)下载源文件，缓存到 `downloads/pdfium`。再次执行可加 `--offline`。构建产物放入 `dist/pdfium/`。
