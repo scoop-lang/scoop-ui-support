@@ -9,10 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pdfium_sources import VENDOR
-from skia_support import TARGETS as SKIA_TARGETS
-
-# The separately released PDFium reader has no Android CMake toolchain yet.
-TARGETS = {name: spec for name, spec in SKIA_TARGETS.items() if spec.os != "android"}
+from skia_support import TARGETS
 
 
 def library_name(target):
@@ -43,6 +40,19 @@ def compiler_options(name, cc, sysroot):
                 else os.environ.get("MACOSX_DEPLOYMENT_TARGET", "15.0")
             ),
             "CMAKE_NM": executable("nm"),
+        }
+    if target.os == "android":
+        ndk = os.environ.get("ANDROID_NDK_HOME")
+        if not ndk:
+            raise ValueError("Android requires ANDROID_NDK_HOME pointing to the Android NDK")
+        toolchain = Path(ndk).absolute() / "build/cmake/android.toolchain.cmake"
+        if not toolchain.is_file():
+            raise FileNotFoundError(toolchain)
+        return {
+            "CMAKE_TOOLCHAIN_FILE": toolchain,
+            "ANDROID_ABI": "arm64-v8a",
+            "ANDROID_PLATFORM": "android-30",
+            "ANDROID_STL": "c++_static",
         }
     if target.os == "wasm":
         # Use emcmake's own compilers/toolchain file. The built-in llvm-nm is

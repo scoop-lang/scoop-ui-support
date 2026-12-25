@@ -12,7 +12,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 include(files.cmake)
-foreach(group CORE WINDOWS POSIX UNIX APPLE FX_FREETYPE FX_AGG FX_LCMS2 FX_LIBOPENJPEG
+foreach(group CORE WINDOWS POSIX UNIX ANDROID APPLE FX_FREETYPE FX_AGG FX_LCMS2 FX_LIBOPENJPEG
               HIGHWAY JPEG JPEG12 JPEG16)
   list(TRANSFORM PDF_${group} PREPEND "${PDFIUM_SOURCE}/")
 endforeach()
@@ -21,6 +21,10 @@ if(WIN32)
   set(platform ${PDF_WINDOWS})
   add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS
                           _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
+elseif(ANDROID)
+  set(platform ${PDF_POSIX} ${PDF_ANDROID})
+  # NDK Release defaults include full debug information in every object.
+  add_compile_options(-g0)
 elseif(APPLE)
   set(platform ${PDF_POSIX} ${PDF_APPLE})
 else()
@@ -249,6 +253,8 @@ elseif(OHOS_NATIVE)
   target_link_directories(pdfium_check PRIVATE "${OHOS_NATIVE}/llvm/lib/aarch64-linux-ohos"
                            "${CMAKE_SYSROOT}/usr/lib/aarch64-linux-ohos")
   target_link_libraries(pdfium_check PRIVATE c++_shared m dl c ${runtime})
+elseif(ANDROID)
+  target_link_libraries(pdfium_check PRIVATE dl)
 elseif(UNIX AND NOT APPLE)
   target_link_libraries(pdfium_check PRIVATE pthread dl)
 endif()

@@ -53,7 +53,7 @@ def apple(obj, target):
 def matches(obj, target):
     if len(obj) < 20:
         return False
-    if target.os in ("linux", "hmos"):
+    if target.os in ("linux", "hmos", "android"):
         # 64-bit little endian ELF, ET_REL, EM_AARCH64 or EM_X86_64.
         return obj[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<HH", obj, 16) == (
             1,

@@ -10,12 +10,11 @@ import tempfile
 from pathlib import Path
 
 import pdfium_build
-from pdfium_build import TARGETS
 from pdfium_objects import validate_library
 from pdfium_sources import LOCK, VENDOR, lock, prepare, safe_name
 from pdfium_symbols import definitions
 from release import ROOT, archive_name, matrix
-from skia_support import build_lock
+from skia_support import TARGETS, build_lock
 
 VERSION = "162.0.8230.0"
 CACHE = ROOT / "downloads/pdfium"
