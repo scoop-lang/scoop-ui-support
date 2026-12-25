@@ -4,6 +4,9 @@
 
 #include <fpdf_edit.h>
 #include <fpdf_text.h>
+#if defined(__ANDROID__)
+#include <fpdf_sysfontinfo.h>
+#endif
 #include <scoop_pdfium.h>
 #include <fpdfview.h>
 
@@ -52,6 +55,11 @@ static int count_signature(FPDF_SIGNATURE signature, void* context) {
 
 int main(void) {
     FPDF_InitLibrary();
+#if defined(__ANDROID__)
+    FPDF_SYSFONTINFO* fonts = FPDF_GetDefaultSystemFontInfo();
+    assert(fonts);
+    FPDF_SetSystemFontInfo(fonts);
+#endif
     FPDF_DOCUMENT doc = FPDF_LoadMemDocument64(input, sizeof(input) - 1, NULL);
     assert(doc && FPDF_GetPageCount(doc) == 1);
     FPDF_PAGE page = FPDF_LoadPage(doc, 0);
@@ -90,6 +98,14 @@ int main(void) {
     assert(scoop_pdfium_visit_signatures(doc, count_signature, &signatures));
     assert(signatures == 1);
     FPDF_CloseDocument(doc);
+#if defined(__ANDROID__)
+    FPDF_BOOL exact = 0;
+    void* face = fonts->MapFont(fonts, 400, 0, 0, 0, "Arial", &exact);
+    assert(face && fonts->GetFontData(fonts, face, 0, NULL, 0) > 0);
+    fonts->DeleteFont(fonts, face);
+    FPDF_SetSystemFontInfo(NULL);
+    FPDF_FreeDefaultSystemFontInfo(fonts);
+#endif
     FPDF_DestroyLibrary();
     puts("PDFium C SDK: load, text, rendering, import and signature field passed");
     return 0;

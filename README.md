@@ -14,7 +14,7 @@
 | --- | --- |
 | `skia` | macOS arm64 和 x86_64，iOS arm64 设备和模拟器，Linux GNU arm64 和 x86_64，Android ARM64（API 30 起），鸿蒙 arm64，Windows x64 MSVC UCRT 和 LLVM-MinGW 两种 CRT，Wasm GC 的 WebGL 版本 |
 | `skia-webgpu` | Wasm GC 的 WebGL + WebGPU 版本，需链接 emdawnwebgpu |
-| `pdfium` | macOS、Linux GNU 的 arm64 和 x86_64，iOS arm64 设备和模拟器，鸿蒙 arm64，Windows x64 的 MSVC 与两种 MinGW CRT，Wasm GC |
+| `pdfium` | macOS、Linux GNU 的 arm64 和 x86_64，iOS arm64 设备和模拟器，Android ARM64（API 30 起），鸿蒙 arm64，Windows x64 的 MSVC 与两种 MinGW CRT，Wasm GC |
 
 两个 Wasm 包都启用 SIMD128。Android、Wasm 与鸿蒙自带的 FreeType 通过 Brotli 读取 WOFF2。其他平台继续采用原有系统字体后端。版本和目标组合由 [发布脚本](scripts/release.py) 校验。
 

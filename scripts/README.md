@@ -80,6 +80,23 @@ python3 scripts/pdfium.py pack --offline --smoke \
 
 Linux GNU 对应架构使用 `--cc /path/to/clang`。鸿蒙还要提供 `--native-sysroot /path/to/native/sysroot`。Windows MSVC 在开发者环境下指定 `clang-cl.exe`，LLVM-MinGW 的两个目标分别指定相应工具链的 `clang.exe`。Wasm 先激活与 Scoop UI 一致的 Emscripten SDK。实际参数见 [CI 入口](pdfium_ci.py)。
 
-完整目录执行 `python3 scripts/pdfium.py check --skia downloads/skia`，核验全部 11 个目标并和正式 Skia 做强符号交集检查，成功后生成 `SHA256SUMS`。需要在 PATH 中提供 `llvm-nm`，并将[锁定的归档](../vendor/pdfium/skia-v0.1.0.sha256)放入 `downloads/skia/`。普通 PR 与主线 CI 只验证 Linux、鸿蒙、Wasm 和三种 Windows 配置。发布时在主线执行 `gh workflow run pdfium.yml --ref main -f version=v0.3.1`，后续选择尚未使用的标签。若只验证所有目标，传入 `-f apple=true` 并留空版本。四个 Apple 目标共用一个 ARM64 作业。独立工作流只上传 PDFium 归档与校验文件，保留已有 Skia 发行版和 Latest 标记。
+Android ARM64 使用 NDK r30，设置 `ANDROID_NDK_HOME` 后执行以下命令。构建使用 `arm64-v8a`、API 30 和静态 libc++。原生验证程序强制链接安装包的每个对象，设备端会检查系统字体映射、内存文档、文本、渲染、导入与签名字段。
 
-若已确认 Apple 归档与本次修复兼容，可在手动发布时显式指定 `-f reuse_run=<run-id>`，并保持 `apple` 关闭。该模式要求对应的 PDFium 工作流由当前 main 提交的 push 触发且已成功。它复用七份通过 CI 的产物，并从已发布的 v0.3.0 下载[四份经审查的 Apple 归档](../vendor/pdfium/apple-v0.3.0.sha256)。每份归档都重新核验摘要、目标、上游锁、ABI 和与 Skia 的联合符号。若变化涉及 Apple 实现、扩展接口或上游版本，请使用默认的完整源码构建。
+```sh
+target=aarch64-linux-android
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+python3 scripts/pdfium.py pack --target "$target" --smoke
+adb push "tmp/pdfium/$target/pdfium_check" /data/local/tmp/pdfium_check
+adb shell 'chmod 755 /data/local/tmp/pdfium_check && /data/local/tmp/pdfium_check'
+adb shell rm -f /data/local/tmp/pdfium_check
+```
+
+完整目录执行 `python3 scripts/pdfium.py check --skia downloads/skia`，核验全部 12 个目标并和正式 Skia 做强符号交集检查，成功后生成 `SHA256SUMS`。需要在 PATH 中提供 `llvm-nm`，并将[锁定的 Skia v0.1.2 归档](../vendor/pdfium/skia-v0.1.2.sha256)放入 `downloads/skia/`。
+
+PDFium v0.3.2 只新增 Android。对应构建输入与本次审查的版本一致时，PR 和 main 在 Linux 上构建新目标，按[固定摘要](../vendor/pdfium/pdfium-v0.3.1.sha256)复用 v0.3.1 的 11 个原始归档，并检查全部 12 个 SDK。main 的 PDFium SDKs 成功后，使用以下命令复用该提交的完整产物。发布再次核验所有 SDK，无需 macOS 运行器。
+
+```sh
+gh workflow run pdfium.yml --ref main -f version=v0.3.2 -f reuse_run="$MAIN_RUN_ID"
+```
+
+原生输入变化后，普通 PR 和 main 恢复构建 Linux、Android、鸿蒙、Wasm 和三种 Windows 配置。完整发布时设置新版本号并省略 `reuse_run`，四个 Apple 目标共用一个 ARM64 作业。要强制完整验证，可传入 `-f apple=true` 并留空版本。仅当主线构建不包含 Apple 产物且已确认兼容时，才可用 `reuse_run` 复用[原 Apple 包](../vendor/pdfium/apple-v0.3.0.sha256)。独立工作流只上传 PDFium 归档与校验文件，保留已有 Skia 发行版和 Latest 标记。

@@ -436,6 +436,11 @@ set(PDF_POSIX
   core/fxcrt/mapped_data_bytes.cpp
 )
 
+set(PDF_ANDROID
+  core/fxge/android/cfx_androidfontinfo.cpp
+  core/fxge/android/fx_android_impl.cpp
+)
+
 set(PDF_UNIX
   core/fxge/linux/fx_linux_impl.cpp
 )

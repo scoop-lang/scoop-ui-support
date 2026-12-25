@@ -1,0 +1,11 @@
+ed0e460e00a40830b5a3155edd6e49a0248cbf62a3ec2115b13cdd0922e44f46  pdfium-aarch64-apple-darwin.tar.xz
+03f5e01ebea5861b4d023c55deb083e4c0c315825a989716ae3d31a4b646e2af  pdfium-aarch64-apple-ios-sim.tar.xz
+f2f4e827cc1749144a1d8d996308bce51ae9d37e69433c4824b5dbcbc5383e86  pdfium-aarch64-apple-ios.tar.xz
+f94c67c12aa26c349118271b9c7031d5b9aa6335b554ca1556e6297b9e86374b  pdfium-aarch64-unknown-linux-gnu.tar.xz
+3e87652522eb11895ed6378df464e61586c950946d0a76178b18b8e631600cf7  pdfium-aarch64-unknown-linux-ohos.tar.xz
+2d24f45014a957404ceb553e1d6b123bb1fbe152a9265834796925e1b90ab888  pdfium-wasm32-unknown-wasmgc.tar.xz
+38857f7093b4fab0bbd0aeceedceac037e970ed4b6f258be66427935dac59dae  pdfium-x86_64-apple-darwin.tar.xz
+fe46fb26918dd9810a4e6983cae460aeffd267ca003d1c69a3b142cd698c9351  pdfium-x86_64-pc-windows-msvc-ucrt.tar.xz
+0579e94a4d37f37dc70aea5137d0971211f22e1cee094490db3ec82e5527facf  pdfium-x86_64-unknown-linux-gnu.tar.xz
+bbe6bd24671f11e167ecc8d48f012e7d80c963204c1cdbf91f0abfb54f5cd173  pdfium-x86_64-w64-windows-llvm-mingw-msvcrt.tar.xz
+9a347da6a2dc3266c2aa70cc1ba96836ff6e1ab325e8d4ad2a79e5291ee4a575  pdfium-x86_64-w64-windows-llvm-mingw-ucrt.tar.xz

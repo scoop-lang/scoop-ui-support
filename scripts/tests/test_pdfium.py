@@ -1,17 +1,22 @@
 """Offline regressions for source pinning, ABI identity and static archives."""
 
 import io
+import json
+import os
 import struct
 import sys
 import tarfile
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pdfium
+import pdfium_build
+import pdfium_ci
 import pdfium_objects
 import pdfium_sources
 import pdfium_symbols
@@ -30,7 +35,7 @@ class PdfiumTests(unittest.TestCase):
         self.cache = Path(directory.name)
 
     def test_static_sdk_for_each_reader_target(self):
-        targets = {item["target"] for item in matrix()} - {"aarch64-linux-android"}
+        targets = {item["target"] for item in matrix()}
         self.assertEqual(targets, pdfium.TARGETS.keys())
         for target in targets:
             info = pdfium.identity(target)
@@ -43,6 +48,64 @@ class PdfiumTests(unittest.TestCase):
             self.assertFalse(any(info["features"][k] for k in ("skia", "xfa", "v8")))
         with self.assertRaisesRegex(ValueError, "Incomplete"):
             pdfium.checksums(self.cache)
+
+    def test_android_uses_ndk_api_30_and_static_cpp(self):
+        target = "aarch64-linux-android"
+        toolchain = self.cache / "build/cmake/android.toolchain.cmake"
+        with patch.dict(os.environ, ANDROID_NDK_HOME=str(self.cache)):
+            with self.assertRaises(FileNotFoundError):
+                pdfium_build.compiler_options(target, None, None)
+            toolchain.parent.mkdir(parents=True)
+            toolchain.touch()
+            flags = pdfium_build.compiler_options(target, None, None)
+        self.assertEqual(flags["CMAKE_TOOLCHAIN_FILE"], toolchain)
+        self.assertEqual(flags["ANDROID_ABI"], "arm64-v8a")
+        self.assertEqual(flags["ANDROID_PLATFORM"], "android-30")
+        self.assertEqual(flags["ANDROID_STL"], "c++_static")
+        self.assertEqual(pdfium_ci.compiler_flags(target), [])
+
+        elf = bytearray(64)
+        elf[:6] = b"\x7fELF\x02\x01"
+        for kind, arch in ((1, 183), (1, 62), (3, 183)):
+            struct.pack_into("<HH", elf, 16, kind, arch)
+            self.assertEqual(
+                pdfium_objects.matches(elf, pdfium.TARGETS[target]), (kind, arch) == (1, 183)
+            )
+
+    @patch("pdfium.prepare")
+    def test_reviewed_android_recipe_only_rebuilds_the_new_target(self, _):
+        android = "aarch64-linux-android"
+        for recipe, apple, limited in [
+            (pdfium_ci.ANDROID_RECIPE, "false", True),
+            (pdfium_ci.ANDROID_RECIPE, "true", False),
+            ("changed", "false", False),
+        ]:
+            output = io.StringIO()
+            with (
+                patch.dict(os.environ, REBUILD_APPLE=apple),
+                patch("pdfium_ci.native_recipe", return_value=recipe),
+                redirect_stdout(output),
+            ):
+                pdfium_ci.plan()
+            values = dict(line.split("=", 1) for line in output.getvalue().splitlines())
+            self.assertEqual(values["android_only"], str(limited).lower())
+            rows = json.loads(values["matrix"])["include"]
+            self.assertTrue(all("macos" not in row["runner"] for row in rows))
+            expected = {android} if limited else {row["target"] for row in matrix(apple=False)}
+            self.assertEqual({row["target"] for row in rows}, expected)
+
+        def locked(filename):
+            records = (pdfium.VENDOR / filename).read_text().splitlines()
+            return {line.split()[1] for line in records}
+
+        self.assertEqual(
+            locked("pdfium-v0.3.1.sha256"),
+            {f"pdfium-{name}.tar.xz" for name in pdfium.TARGETS if name != android},
+        )
+        self.assertEqual(
+            locked("skia-v0.1.2.sha256"),
+            {pdfium.archive_name(row["component"], row["target"]) for row in matrix()},
+        )
 
     def source_archive(self, name, entries, timestamp=0):
         path = self.cache / name

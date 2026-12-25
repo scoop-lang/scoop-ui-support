@@ -27,7 +27,7 @@ on:
         type: boolean
         default: false
       reuse_run:
-        description: Use a verified main push for this commit and the reviewed Apple v0.3.0 SDKs
+        description: Reuse the verified release artifact of a main push for this exact commit
         type: string
         required: false
       version:
@@ -45,6 +45,7 @@ concurrency:
 
 env:
   SCOOP_VERSION: 0.1.10
+  ANDROID_NDK_VERSION: 30.0.16248370
   TOOLS_REF: 151c2248196a7ef5790cd40433bb9788330a51d84f6126f37c95fb919e4df7b3
 
 jobs:
@@ -53,6 +54,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
+      android_only: ${{ steps.plan.outputs.android_only }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -63,6 +65,8 @@ jobs:
       - run: python -m unittest discover -s scripts/tests
       - id: plan
         name: Verify pinned PDFium and dependency source trees
+        env:
+          REBUILD_APPLE: ${{ inputs.apple }}
         run: python scripts/pdfium_ci.py plan >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
         with:
@@ -98,7 +102,7 @@ jobs:
             compiler/target-data
             sysroot/libraries
           persist-credentials: false
-      - if: "!contains(matrix.target, 'llvm-mingw')"
+      - if: matrix.os != 'android' && !contains(matrix.target, 'llvm-mingw')
         uses: actions/checkout@v7
         with:
           repository: scoop-lang/scoop-base-cones
@@ -122,6 +126,14 @@ jobs:
           arch: amd64
       - if: matrix.os == 'wasm'
         uses: ./tools/.github/actions/install-emscripten
+      - if: matrix.os == 'android'
+        name: Select the Android NDK for ARM64 API 30
+        run: |
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ANDROID_NDK_VERSION"
+          fi
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -142,7 +154,9 @@ jobs:
 
   apple:
     needs: prepare
-    if: github.event_name == 'workflow_dispatch' && !inputs.reuse_run && (inputs.apple || inputs.version != '')
+    if: >-
+      github.event_name == 'workflow_dispatch' && !inputs.reuse_run &&
+      needs.prepare.outputs.android_only != 'true' && (inputs.apple || inputs.version != '')
     runs-on: macos-26
     timeout-minutes: 180
     env:
@@ -172,7 +186,7 @@ jobs:
           retention-days: 7
 
   verify:
-    needs: [build, apple]
+    needs: [prepare, build, apple]
     if: >-
       !cancelled() && (inputs.reuse_run != '' ||
       (needs.build.result == 'success' && (needs.apple.result == 'success' || needs.apple.result == 'skipped')))
@@ -204,6 +218,7 @@ jobs:
       - name: Verify every SDK and reject ambiguous strong providers with released Skia
         env:
           APPLE: ${{ needs.apple.result }}
+          ANDROID_ONLY: ${{ needs.prepare.outputs.android_only }}
           VERSION: ${{ inputs.version }}
           REUSE: ${{ inputs.reuse_run }}
         run: |
@@ -221,12 +236,17 @@ jobs:
             done < "vendor/pdfium/$lock-$version.sha256"
           }
           args=()
-          if [[ -n "$REUSE" ]]; then
-            fetch_sdks apple v0.3.0 dist/pdfium
+          if [[ "$ANDROID_ONLY" == true ]]; then
+            fetch_sdks pdfium v0.3.1 dist/pdfium
+          elif [[ -n "$REUSE" ]]; then
+            # The Android release artifact already contains all twelve SDKs.
+            if ! grep -q -- '-apple-' dist/pdfium/SHA256SUMS; then
+              fetch_sdks apple v0.3.0 dist/pdfium
+            fi
           elif [[ "$APPLE" == skipped && -z "$VERSION" ]]; then
             args+=(--skip-apple)
           fi
-          fetch_sdks skia v0.1.0 downloads/skia
+          fetch_sdks skia v0.1.2 downloads/skia
           python3 scripts/pdfium.py check --skia downloads/skia "${args[@]}"
           (cd dist/pdfium && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v7
